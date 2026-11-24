@@ -1,14 +1,13 @@
-from DataCleaner import cleanData
-from EDA import eda
-from prepprocessing import prepprocessing
-from train_and_tune import train_and_tune_neural_network
-from export_model import main
-cleanData()
+"""Runs the whole pipeline: raw CSV -> clean data -> graphs -> trained model -> website JSON."""
+from clean_data import clean_data
+from eda import eda
+from preprocess import preprocess
+from train import train
+from export_model import export_model
 
-eda()
-
-prepprocessing()
-
-train_and_tune_neural_network()
-
-main()
+if __name__ == "__main__":
+    clean_data()
+    eda()
+    preprocess()
+    train()
+    export_model()

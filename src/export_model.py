@@ -1,66 +1,96 @@
-"""
-export_model.py
-----------------
-Exports the trained scikit-learn MLPRegressor and its preprocessing assets
-into JSON files consumed by the static GitHub Pages website.
+"""Step 5 - export the trained network and the data to JSON files for the website.
+
+The website runs the neural network in the browser, so it needs:
+  assets/data/model.json    -> weights, biases, scaler min/max values, column order, metrics
+  assets/data/dataset.json  -> the listings (for charts and similar cars) and dropdown options
 """
 import json
 import os
+
+import joblib
 import numpy as np
 import pandas as pd
-import joblib
 
-from path import *
+from config import (MODEL_PATH, FEATURES_SCALER, PRICE_SCALER, PROCESSED_CSV,
+                    METRICS_PATH, SITE_DATA_DIR)
+from preprocess import NUMERIC_COLS
 
-BASE_DIR
-OUT_DIR = os.path.join(BASE_DIR, "assets", "data")
+# One-hot column groups: "fuel_Diesel" belongs to the group "fuel"
+CATEGORY_GROUPS = ["manufacturer", "submodel", "model", "fuel", "transmission", "drive_type"]
 
-NUMERIC_COLS = ["year", "hand", "engine_liters", "horsepower", "mileage"]
-GROUP_PREFIXES = [
-    "manufacturer_", "submodel_", "model_", "fuel_", "transmission_", "drive_type_"
-]
-
-VALIDATION_METRICS = {
-    "mae": 8480,
-    "rmse": 12023,
-    "r2": 0.8967,
-    "method": "5-fold cross-validation",
+# Names shown on the website's "Feature importance" chart
+LABELS = {
+    "manufacturer": "Manufacturer", "model": "Model", "submodel": "Trim / submodel",
+    "fuel": "Fuel type", "transmission": "Transmission", "drive_type": "Drive type",
+    "year": "Year", "hand": "Owners", "engine_liters": "Engine size",
+    "horsepower": "Horsepower", "mileage": "Mileage",
 }
 
-def main():
-    os.makedirs(OUT_DIR, exist_ok=True)
 
-    # Load the trained model and scalers
+def group_columns(feature_cols, group):
+    """All one-hot columns of a group, e.g. 'fuel' -> ['fuel_Diesel', 'fuel_Gasoline', ...]."""
+    return [c for c in feature_cols if c.startswith(group + "_")]
+
+
+def feature_importance(model, feature_cols):
+    """Rough importance: sum of absolute first-layer weights per feature (one-hot columns combined)."""
+    weight_per_column = np.abs(model.coefs_[0]).sum(axis=1)
+    by_column = dict(zip(feature_cols, weight_per_column))
+
+    totals = {name: by_column[name] for name in NUMERIC_COLS}
+    for group in CATEGORY_GROUPS:
+        totals[group] = sum(by_column[c] for c in group_columns(feature_cols, group))
+
+    grand_total = sum(totals.values())
+    ranked = sorted(totals.items(), key=lambda item: -item[1])
+    return [{"key": k, "label": LABELS[k], "pct": round(v / grand_total * 100, 2)} for k, v in ranked]
+
+
+def build_records(df, feature_cols, features_scaler, price_scaler):
+    """Turn the one-hot / scaled table back into readable listings (real units, text categories)."""
+    records = pd.DataFrame(features_scaler.inverse_transform(df[NUMERIC_COLS]), columns=NUMERIC_COLS)
+    records["price"] = price_scaler.inverse_transform(df[["price"]])[:, 0]
+
+    # For each group, the column that equals 1 tells us the original text value
+    for group in CATEGORY_GROUPS:
+        cols = group_columns(feature_cols, group)
+        names = [c[len(group) + 1:] for c in cols]
+        records[group] = np.array(names)[df[cols].to_numpy().argmax(axis=1)]
+
+    records["year"] = records["year"].round().astype(int)
+    records["hand"] = records["hand"].round().astype(int)
+    records["engine_liters"] = records["engine_liters"].round(1)
+    records["horsepower"] = records["horsepower"].round().astype(int)
+    records["mileage"] = records["mileage"].round().astype(int)
+    records["price"] = records["price"].round().astype(int)
+    return records
+
+
+def export_model():
+    os.makedirs(SITE_DATA_DIR, exist_ok=True)
+
     model = joblib.load(MODEL_PATH)
-    scaler = joblib.load(FEATURES_SCALER_PATH)
-    yscaler = joblib.load(PRICE_SCALER_PATH)
-    df = pd.read_csv(DATA_PATH)
+    features_scaler = joblib.load(FEATURES_SCALER)
+    price_scaler = joblib.load(PRICE_SCALER)
+    with open(METRICS_PATH) as f:
+        metrics = json.load(f)
 
+    df = pd.read_csv(PROCESSED_CSV)
     feature_cols = [c for c in df.columns if c != "price"]
-    assert len(feature_cols) == model.n_features_in_, "Column count mismatch vs model input size"
+    assert len(feature_cols) == model.n_features_in_, "Processed data does not match the trained model"
 
-    # Group categorical features by their prefix for easier front-end mapping
-    groups = {p: [] for p in GROUP_PREFIXES}
-    for c in feature_cols:
-        if c in NUMERIC_COLS:
-            continue
-        for p in GROUP_PREFIXES:
-            if c.startswith(p):
-                groups[p].append(c)
-                break
-
-    # Construct the model metadata dictionary
+    # ---- model.json: everything the browser needs to run the network ----
     model_json = {
         "feature_order": feature_cols,
         "numeric_cols": NUMERIC_COLS,
         "numeric_scaler": {
-            "cols": list(scaler.feature_names_in_),
-            "data_min": scaler.data_min_.tolist(),
-            "data_max": scaler.data_max_.tolist(),
+            "cols": NUMERIC_COLS,
+            "data_min": features_scaler.data_min_.tolist(),
+            "data_max": features_scaler.data_max_.tolist(),
         },
         "price_scaler": {
-            "data_min": yscaler.data_min_.tolist(),
-            "data_max": yscaler.data_max_.tolist(),
+            "data_min": price_scaler.data_min_.tolist(),
+            "data_max": price_scaler.data_max_.tolist(),
         },
         "architecture": {
             "hidden_layer_sizes": list(model.hidden_layer_sizes),
@@ -70,136 +100,67 @@ def main():
         },
         "weights": [w.tolist() for w in model.coefs_],
         "biases": [b.tolist() for b in model.intercepts_],
-        "groups": {p.rstrip("_"): [c[len(p):] for c in cols] for p, cols in groups.items()},
-        "validation": VALIDATION_METRICS,
+        "groups": {g: [c[len(g) + 1:] for c in group_columns(feature_cols, g)] for g in CATEGORY_GROUPS},
+        "validation": {k: metrics[k] for k in ("mae", "rmse", "r2", "method")},
+        "feature_importance": feature_importance(model, feature_cols),
+        "feature_importance_method": (
+            "Sum of absolute input-layer weight magnitudes per feature (one-hot groups combined), "
+            "normalized to 100%. Reflects the trained network's sensitivity to each feature -- "
+            "not a SHAP/₪ decomposition."
+        ),
+        "trained_at": metrics["trained_at"],
         "export_version": 2,
     }
+    write_json(os.path.join(SITE_DATA_DIR, "model.json"), model_json)
 
-    model_path = os.path.join(OUT_DIR, "model.json")
-    
-    # FIX: Changed from separators=(",", ":") to indent=4 for human-readable JSON
-    with open(model_path, "w", encoding="utf-8") as f:
-        json.dump(model_json, f, indent=4)
-        
-    print(f"Wrote {model_path} ({os.path.getsize(model_path) / 1024:.1f} KB)")
+    # ---- dataset.json: listings + dropdown options + summary numbers ----
+    records = build_records(df, feature_cols, features_scaler, price_scaler)
 
-    # Helper function to reverse one-hot encoding back to readable strings
-    def decode_group(row, prefix, cols):
-        for c in cols:
-            if row[c] == 1:
-                return c[len(prefix):]
-        return "Other"
-
-    # Inverse transform scaled data back to real-world values
-    inv_num = scaler.inverse_transform(df[NUMERIC_COLS])
-    inv_price = yscaler.inverse_transform(df[["price"]])
-
-    records = []
-    model_to_manufacturer = {}
-    model_to_submodels = {}
-
-    # Reconstruct the dataset for the front-end to use for comparisons
-    for i, row in df.iterrows():
-        manufacturer = decode_group(row, "manufacturer_", groups["manufacturer_"])
-        model_name = decode_group(row, "model_", groups["model_"])
-        submodel = decode_group(row, "submodel_", groups["submodel_"])
-        fuel = decode_group(row, "fuel_", groups["fuel_"])
-        transmission = decode_group(row, "transmission_", groups["transmission_"])
-        drive = decode_group(row, "drive_type_", groups["drive_type_"])
-
-        records.append({
-            "manufacturer": manufacturer,
-            "model": model_name,
-            "submodel": submodel,
-            "fuel": fuel,
-            "transmission": transmission,
-            "drive_type": drive,
-            "year": round(float(inv_num[i, 0])),
-            "hand": round(float(inv_num[i, 1])),
-            "engine_liters": round(float(inv_num[i, 2]), 1),
-            "horsepower": round(float(inv_num[i, 3])),
-            "mileage": round(float(inv_num[i, 4])),
-            "price": round(float(inv_price[i, 0])),
-        })
-
-        model_to_manufacturer.setdefault(model_name, {})
-        model_to_manufacturer[model_name][manufacturer] = (
-            model_to_manufacturer[model_name].get(manufacturer, 0) + 1
-        )
-        model_to_submodels.setdefault(model_name, set()).add(submodel)
-
-    model_manufacturer_map = {
-        m: max(counts.items(), key=lambda kv: kv[1])[0]
-        for m, counts in model_to_manufacturer.items()
+    # Which manufacturer / submodels belong to each model (for the cascading dropdowns)
+    model_to_manufacturer = records.groupby("model")["manufacturer"].agg(lambda s: s.value_counts().idxmax()).to_dict()
+    model_to_submodels = records.groupby("model")["submodel"].agg(lambda s: sorted(set(s))).to_dict()
+    manufacturer_to_models = {
+        m: sorted(records.loc[records["manufacturer"] == m, "model"].unique())
+        for m in sorted(records["manufacturer"].unique())
     }
-    model_submodel_map = {m: sorted(s) for m, s in model_to_submodels.items()}
 
-    all_manufacturers = sorted(c[len("manufacturer_"):] for c in groups["manufacturer_"])
-    manufacturer_to_models = {manu: [] for manu in all_manufacturers}
-    
-    for m, manu in model_manufacturer_map.items():
-        if m != "Other":
-            manufacturer_to_models.setdefault(manu, []).append(m)
-            
-    for manu in manufacturer_to_models:
-        manufacturer_to_models[manu] = sorted(set(manufacturer_to_models[manu])) + ["Other"]
+    def top(column, limit=6):
+        counts = records[column].value_counts()
+        # most common first; ties broken alphabetically
+        ordered = sorted(counts.items(), key=lambda kv: (-kv[1], str(kv[0])))[:limit]
+        return [[k.item() if hasattr(k, "item") else k, int(v)] for k, v in ordered]
 
-    prices = [r["price"] for r in records]
-    sorted_prices = sorted(prices)
-    
-    # Calculate median price safely
-    mid = len(sorted_prices) // 2
-    if len(sorted_prices) % 2:
-        median = sorted_prices[mid]
-    else:
-        median = (sorted_prices[mid - 1] + sorted_prices[mid]) / 2
-
-    def top_counts(key, limit=6):
-        counts = {}
-        for r in records:
-            counts[r[key]] = counts.get(r[key], 0) + 1
-        return sorted(counts.items(), key=lambda x: (-x[1], str(x[0])))[:limit]
-
-    # Construct the dataset JSON structure
     dataset_json = {
-        "records": records,
-        "options": {
-            "manufacturer": sorted(c[len("manufacturer_"):] for c in groups["manufacturer_"]),
-            "model": sorted(c[len("model_"):] for c in groups["model_"]),
-            "submodel": sorted(c[len("submodel_"):] for c in groups["submodel_"]),
-            "fuel": sorted(c[len("fuel_"):] for c in groups["fuel_"]),
-            "transmission": sorted(c[len("transmission_"):] for c in groups["transmission_"]),
-            "drive_type": sorted(c[len("drive_type_"):] for c in groups["drive_type_"]),
-        },
-        "model_to_manufacturer": model_manufacturer_map,
-        "model_to_submodels": model_submodel_map,
+        "records": records.to_dict("records"),
+        "options": {g: model_json["groups"][g] for g in CATEGORY_GROUPS},
+        "model_to_manufacturer": model_to_manufacturer,
+        "model_to_submodels": model_to_submodels,
         "manufacturer_to_models": manufacturer_to_models,
         "stats": {
             "n_rows": len(records),
-            "year_min": int(min(r["year"] for r in records)),
-            "year_max": int(max(r["year"] for r in records)),
-            "price_min": int(min(prices)),
-            "price_max": int(max(prices)),
-            "mileage_max": int(max(r["mileage"] for r in records)),
-            "average_price": float(np.mean(prices)),
-            "median_price": float(median),
-            "average_mileage": float(np.mean([r["mileage"] for r in records])),
-            "manufacturer_count": len(set(r["manufacturer"] for r in records)),
-            "model_count": len(set(r["model"] for r in records)),
-            "top_manufacturers": top_counts("manufacturer"),
-            "top_years": top_counts("year"),
+            "year_min": int(records["year"].min()),
+            "year_max": int(records["year"].max()),
+            "price_min": int(records["price"].min()),
+            "price_max": int(records["price"].max()),
+            "mileage_max": int(records["mileage"].max()),
+            "average_price": float(records["price"].mean()),
+            "median_price": float(records["price"].median()),
+            "average_mileage": float(records["mileage"].mean()),
+            "manufacturer_count": int(records["manufacturer"].nunique()),
+            "model_count": int(records["model"].nunique()),
+            "top_manufacturers": top("manufacturer"),
+            "top_years": top("year"),
         },
-        "validation": VALIDATION_METRICS,
+        "validation": model_json["validation"],
     }
+    write_json(os.path.join(SITE_DATA_DIR, "dataset.json"), dataset_json)
 
-    dataset_path = os.path.join(OUT_DIR, "dataset.json")
-    
-    # FIX: Changed to indent=4 for human-readable JSON
-    with open(dataset_path, "w", encoding="utf-8") as f:
-        json.dump(dataset_json, f, indent=4)
-        
-    print(f"Wrote {dataset_path} ({os.path.getsize(dataset_path) / 1024:.1f} KB)")
-    print(f"Website data directory: {OUT_DIR}")
+
+def write_json(path, data):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=4)
+    print(f"Wrote {path} ({os.path.getsize(path) / 1024:.0f} KB)")
+
 
 if __name__ == "__main__":
-    main()
+    export_model()

@@ -1,3 +1,9 @@
+/**
+ * Page logic: fills the form, runs the model on submit, and draws the results
+ * (price, market position, similar cars, deal score, "why this price?", what-if sliders).
+ * The model itself lives in model.js, the scatter chart in chart.js.
+ */
+
 // Query selectors
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -62,14 +68,12 @@ const moneySigned = (n) => `${n > 0 ? "+" : n < 0 ? "\u2212" : "±"}₪${Math.ro
 // ---------- Theme toggle ----------
 function setupTheme() {
   const btn = $("#theme-toggle");
-  if (!btn) return;
   const root = document.documentElement;
 
   btn.addEventListener("click", () => {
     const next = root.getAttribute("data-theme") === "light" ? "dark" : "light";
     root.setAttribute("data-theme", next);
     try { localStorage.setItem("autoprice-theme", next); } catch (e) {}
-    window.car3d?.setTheme?.(next);
   });
 }
 
@@ -144,26 +148,15 @@ function inputs() {
   };
 }
 
-// Calculate if the asking price is a good deal compared to model estimate
+// Compare the seller's asking price with the model's estimate.
+// score: 100 = very cheap, 0 = very expensive (clamped to 0-100).
 function dealScore(value, asking) {
   const ratio = asking / value;
   const score = Math.max(0, Math.min(100, Math.round(100 - (ratio - 0.7) * 100)));
 
-  let label = "FAIR PRICE";
-  let cls = "fair";
-
-  if (ratio <= 0.9) {
-    label = "EXCELLENT DEAL";
-    cls = "good";
-  } else if (ratio <= 1.05) {
-    label = "FAIR PRICE";
-    cls = "fair";
-  } else {
-    label = "POTENTIALLY OVERPRICED";
-    cls = "bad";
-  }
-
-  return { score, label, cls };
+  if (ratio <= 0.9) return { score, label: "EXCELLENT DEAL", cls: "good" };
+  if (ratio <= 1.05) return { score, label: "FAIR PRICE", cls: "fair" };
+  return { score, label: "POTENTIALLY OVERPRICED", cls: "bad" };
 }
 
 // Main application startup routine
@@ -183,7 +176,7 @@ async function boot() {
   setupTheme();
   const stepper = setupStepper();
   
-  // 3D visualization is deliberately loaded after the model/data so a CDN failure can never break the calculator.
+  // Form fields
   const man = $("#f-manufacturer");
   const model = $("#f-model");
   const sub = $("#f-submodel");
@@ -191,21 +184,15 @@ async function boot() {
   const trans = $("#f-transmission");
   const drive = $("#f-drive");
   
-  const manufacturers = Array.isArray(M.options?.manufacturer) ? M.options.manufacturer : [];
-  
-  fill(man, manufacturers, "Choose manufacturer");
-  fill(fuel, M.options?.fuel || []);
-  fill(trans, M.options?.transmission || []);
-  fill(drive, M.options?.drive_type || []);
+  fill(man, M.options.manufacturer, "Choose manufacturer");
+  fill(fuel, M.options.fuel);
+  fill(trans, M.options.transmission);
+  fill(drive, M.options.drive_type);
   
   model.disabled = true;
   sub.disabled = true;
   fill(model, [], "Choose manufacturer first");
   fill(sub, [], "Choose model first");
-  
-  if (!manufacturers.length) {
-    status.textContent = "No manufacturer data was exported. Run src/export_model.py and refresh.";
-  }
   
   // Set up range sliders and formatting
   const ranges = [
@@ -227,43 +214,29 @@ async function boot() {
   
   // Handle cascading dropdowns
   man.addEventListener("change", () => {
-    const models = M.manufacturerToModels?.[man.value] || [];
+    const models = M.manufacturerToModels[man.value] || [];
     fill(model, models, "Choose model");
     model.disabled = models.length === 0;
     sub.disabled = true;
     fill(sub, [], "Choose model first");
-    if (!models.length) status.textContent = "No models were found for this manufacturer in the exported dataset.";
   });
   
   model.addEventListener("change", () => {
-    const subs = M.modelToSubmodels?.[model.value] || [];
+    const subs = M.modelToSubmodels[model.value] || [];
     fill(sub, subs, "Choose submodel");
     sub.disabled = subs.length === 0;
-    if (!subs.length) status.textContent = "No submodels were found for this model in the exported dataset.";
   });
   
-  fuel.addEventListener("change", () => window.car3d?.setFuelColor(fuel.value));
-  
-  // Initialize Chart
-  let chart = null;
-  try {
-    if (typeof window.ScatterChart === "function") {
-      chart = new window.ScatterChart($("#scatter-svg"), M.records, M.stats);
-      $$(".axis-toggle button").forEach((b) => {
-        b.onclick = () => {
-          $$(".axis-toggle button").forEach((x) => x.classList.remove("active"));
-          b.classList.add("active");
-          chart.setAxis(b.dataset.axis);
-        };
-      });
-    } else {
-      console.warn("ScatterChart is unavailable; calculator will continue without the chart.");
-    }
-  } catch (err) {
-    console.warn("Chart initialization failed; calculator will continue.", err);
-    chart = null;
-  }
-  
+  // Scatter chart (price vs mileage / year) with a toggle for the x axis
+  const chart = new window.ScatterChart($("#scatter-svg"), M.records);
+  $$(".axis-toggle button").forEach((b) => {
+    b.onclick = () => {
+      $$(".axis-toggle button").forEach((x) => x.classList.remove("active"));
+      b.classList.add("active");
+      chart.setAxis(b.dataset.axis);
+    };
+  });
+
   let lastInputs = null;
   let lastPrice = null;
   let mode = "buy";
@@ -303,7 +276,6 @@ async function boot() {
   // Render dashboard statistics
   function renderBars() {
     const S = M.datasetStats;
-    if (!S) return;
     
     $("#dash-vehicles").textContent = whole(S.vehicles);
     $("#dash-makers").textContent = whole(S.manufacturers);
@@ -336,11 +308,9 @@ async function boot() {
   renderBars();
   
   // Output ML validation statistics
-  if (M.meta?.validation) {
-    $("#stat-r2").textContent = M.meta.validation.r2.toFixed(4);
-    $("#stat-mae").textContent = money(M.meta.validation.mae);
-    $("#stat-rmse").textContent = money(M.meta.validation.rmse);
-  }
+  $("#stat-r2").textContent = M.meta.validation.r2.toFixed(4);
+  $("#stat-mae").textContent = money(M.meta.validation.mae);
+  $("#stat-rmse").textContent = money(M.meta.validation.rmse);
   
   $("#stat-rows").textContent = whole(M.stats.n_rows);
   $("#stat-features").textContent = M.meta.nFeatures;
@@ -348,33 +318,20 @@ async function boot() {
   $("#stat-hidden-2").textContent = M.meta.hiddenLayers[1];
 
   // Training date
-  const trainedEl = $("#stat-trained");
-  if (trainedEl) {
-    if (M.meta.trainedAt) {
-      const d = new Date(M.meta.trainedAt + "T00:00:00");
-      trainedEl.textContent = isNaN(d) ? M.meta.trainedAt : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
-    } else {
-      trainedEl.textContent = "Unknown";
-    }
-  }
+  const trained = new Date(M.meta.trainedAt + "T00:00:00");
+  $("#stat-trained").textContent = trained.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 
   // Feature importance bars
-  const impWrap = $("#importance-bars");
-  const impMethodEl = $("#importance-method");
-  if (impMethodEl && M.meta.featureImportanceMethod) impMethodEl.textContent = M.meta.featureImportanceMethod;
-  if (impWrap) {
-    const items = M.meta.featureImportance || [];
-    impWrap.innerHTML = items.length
-      ? items.map((it) => `
-          <div class="imp-row">
-            <span>${it.label}</span>
-            <div class="imp-track"><i class="imp-fill" style="--pct:${it.pct}%"></i></div>
-            <b>${it.pct}%</b>
-          </div>
-        `).join("")
-      : "<p>No feature-importance data was exported.</p>";
-  }
-  
+  $("#importance-method").textContent = M.meta.featureImportanceMethod;
+  $("#importance-bars").innerHTML = M.meta.featureImportance
+    .map((it) => `
+      <div class="imp-row">
+        <span>${it.label}</span>
+        <div class="imp-track"><i class="imp-fill" style="--pct:${it.pct}%"></i></div>
+        <b>${it.pct}%</b>
+      </div>
+    `).join("");
+
   // Handle Buy/Sell toggle
   $$(".mode-toggle button").forEach((b) => {
     b.onclick = () => {
@@ -397,7 +354,7 @@ async function boot() {
     
     status.textContent = "ANALYZING MARKET DATA…";
     $("#valuation-form").classList.add("is-loading");
-    $(".calc-submit")?.classList.add("is-busy");
+    $(".calc-submit").classList.add("is-busy");
     
     // Artificial delay for UI feedback
     await new Promise((r) => setTimeout(r, 120));
@@ -431,7 +388,7 @@ async function boot() {
       $("#position-text").textContent = `Your car is cheaper than ${pos.percentile}% of ${pos.count.toLocaleString()} ${pos.scope.toLowerCase()}.`;
       $("#market-summary").textContent = `${pos.comparableCount} ${xs.manufacturer} ${xs.model} listings are available for comparison.`;
       
-      if (chart) chart.setYou({ mileage: xs.mileage, year: xs.year, price });
+      chart.setYou({ mileage: xs.mileage, year: xs.year, price });
       renderSimilar(xs, price);
       
       const covScore = cov.level === "High" ? 90 : cov.level === "Medium" ? 65 : 35;
@@ -473,14 +430,13 @@ async function boot() {
       renderReceipt(M, xs, price);
       
       $("#valuation").classList.add("has-result");
-      //setTimeout(() => $("#similar").scrollIntoView({ behavior: "smooth", block: "start" }), 300);
       
     } catch (err) {
       console.error(err);
       status.textContent = "We couldn't calculate this valuation. Please check the selected vehicle details and try again.";
     } finally {
       $("#valuation-form").classList.remove("is-loading");
-      $(".calc-submit")?.classList.remove("is-busy");
+      $(".calc-submit").classList.remove("is-busy");
     }
   };
   
@@ -519,20 +475,10 @@ async function boot() {
 
   // "Why this price?" receipt — one line per factor, each a real re-run of the network
   function renderReceipt(M, xs, price) {
-    const wrap = $("#receipt");
-    const empty = $("#receipt-empty");
-    if (!wrap) return;
+    const exp = M.explainPrice(xs, price);
 
-    let exp;
-    try {
-      exp = M.explainPrice(xs, price);
-    } catch (err) {
-      console.warn("Could not build price receipt", err);
-      return;
-    }
-
-    empty.hidden = true;
-    wrap.hidden = false;
+    $("#receipt-empty").hidden = true;
+    $("#receipt").hidden = false;
 
     $("#receipt-car").textContent = `${xs.manufacturer} ${xs.model} ${xs.submodel}`;
     $("#receipt-date").textContent = new Date().toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
@@ -582,9 +528,6 @@ async function boot() {
   );
   $$(".section,.hero-copy,.hero-visual").forEach((e) => io.observe(e));
 }
-
-// Global error handling
-window.addEventListener("error", (e) => console.error("Auto-Price error:", e.error || e.message));
 
 // Start the app
 boot().catch((err) => {

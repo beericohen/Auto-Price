@@ -1,8 +1,7 @@
 pandas
-beautifulsoup4
-selenium
-matplotlib
-seaborn
+numpy
+scipy
 scikit-learn
 joblib
-xgboost
+matplotlib
+seaborn

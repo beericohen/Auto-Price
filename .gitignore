@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+
+# Files that main.py regenerates (not needed by the website)
+data/autoboom_clean.csv
+data/preprocessing.csv

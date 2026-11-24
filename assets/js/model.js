@@ -1,11 +1,11 @@
 /**
- * Client-side inference for the exported scikit-learn MLPRegressor.
- * Network math intentionally mirrors the existing production model.
+ * Runs the trained neural network (exported from scikit-learn) inside the browser.
+ * Loads assets/data/model.json (weights) and assets/data/dataset.json (listings),
+ * then exposes one global object: window.CarModel.
  */
 (function () {
-  const DATA_BASES = ["assets/data/", "../data/"];
-  const FALLBACK_VALIDATION = { mae: 8480, rmse: 12023, r2: 0.8967, folds: 5 };
-  
+  const DATA_DIR = "assets/data/";
+
   // Linear scaling functions matching scikit-learn's MinMaxScaler
   const linScale = (v, min, max) => max === min ? 0 : (v - min) / (max - min);
   const linUnscale = (v, min, max) => v * (max - min) + min;
@@ -38,42 +38,25 @@
         this.ready = this._load(); 
     }
 
-    // Load model weights and dataset JSONs
+    // Load the model weights and the dataset JSON files
     async _load(){
-      let mr = null;
-      let dr = null;
-      let lastError = null;
-
-      for (const base of DATA_BASES) {
-        try {
-          const modelRes = fetch(base + "model.json", { cache: "no-store" });
-          const datasetRes = fetch(base + "dataset.json", { cache: "no-store" });
-          const pair = await Promise.all([modelRes, datasetRes]);
-          
-          if (pair[0].ok && pair[1].ok) {
-              mr = pair[0];
-              dr = pair[1];
-              break;
-          }
-          lastError = new Error(`Model assets returned HTTP ${pair[0].status}/${pair[1].status} from ${base}`);
-        } catch(err) {
-            lastError = err;
-        }
+      const [modelRes, datasetRes] = await Promise.all([
+        fetch(DATA_DIR + "model.json", { cache: "no-store" }),
+        fetch(DATA_DIR + "dataset.json", { cache: "no-store" })
+      ]);
+      if (!modelRes.ok || !datasetRes.ok) {
+        throw new Error(`Could not load model data (HTTP ${modelRes.status}/${datasetRes.status})`);
       }
 
-      if (!mr || !dr) {
-          throw (lastError || new Error("Model assets could not be loaded."));
-      }
-
-      this.model = await mr.json(); 
-      this.dataset = await dr.json();
+      this.model = await modelRes.json();
+      this.dataset = await datasetRes.json();
       this.options = this.dataset.options; 
       this.records = this.dataset.records; 
       this.stats = this.dataset.stats;
       this.modelToManufacturer = this.dataset.model_to_manufacturer;
       this.modelToSubmodels = this.dataset.model_to_submodels;
       this.manufacturerToModels = this.dataset.manufacturer_to_models;
-      this.validation = this.model.validation || this.dataset.validation || FALLBACK_VALIDATION;
+      this.validation = this.model.validation;
       
       this.meta = {
           hiddenLayers: this.model.architecture.hidden_layer_sizes,
@@ -82,9 +65,9 @@
           nRows: this.stats.n_rows,
           validation: this.validation,
           groups: this.model.groups,
-          trainedAt: this.model.trained_at || null,
-          featureImportance: this.model.feature_importance || [],
-          featureImportanceMethod: this.model.feature_importance_method || ""
+          trainedAt: this.model.trained_at,
+          featureImportance: this.model.feature_importance,
+          featureImportanceMethod: this.model.feature_importance_method
       };
       
       this.datasetStats = this._stats(); 
@@ -299,13 +282,7 @@
       const r = this.records;
       const prices = r.map(x => x.price).sort((a, b) => a - b);
       
-      let med = 0;
-      const mid = Math.floor(prices.length / 2);
-      if (prices.length % 2 !== 0) {
-          med = prices[mid];
-      } else {
-          med = (prices[mid - 1] + prices[mid]) / 2;
-      }
+      const med = this._median(prices);
       
       const uniq = k => new Set(r.map(x => x[k])).size;
       const avg = k => r.reduce((sum, x) => sum + Number(x[k]), 0) / r.length;

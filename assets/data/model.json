@@ -45339,12 +45339,11 @@
         ]
     },
     "validation": {
-        "mae": 8480,
-        "rmse": 12023,
-        "r2": 0.8967,
+        "mae": 7973,
+        "rmse": 11525,
+        "r2": 0.9053,
         "method": "5-fold cross-validation"
     },
-    "export_version": 2,
     "feature_importance": [
         {
             "key": "model",
@@ -45403,5 +45402,6 @@
         }
     ],
     "feature_importance_method": "Sum of absolute input-layer weight magnitudes per feature (one-hot groups combined), normalized to 100%. Reflects the trained network's sensitivity to each feature -- not a SHAP/\u20aa decomposition.",
-    "trained_at": "2026-08-31"
+    "trained_at": "2026-11-24",
+    "export_version": 2
 }

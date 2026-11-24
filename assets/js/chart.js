@@ -1,3 +1,7 @@
+/**
+ * Scatter chart (plain SVG, no libraries): every listing is a dot, the user's car is highlighted.
+ * Exposes window.ScatterChart. X axis can be switched between mileage and year.
+ */
 (function () {
   const NS = "http://www.w3.org/2000/svg";
   const W = 900;

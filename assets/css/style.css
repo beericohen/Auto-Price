@@ -255,13 +255,6 @@ select {
     transform: rotate(25deg) skewX(10deg)
 }
 
-#car3d-canvas {
-    position: absolute;
-    inset: 8%;
-    width: 84%;
-    height: 84%
-}
-
 .visual-tag {
     position: absolute;
     right: 22px;
@@ -581,16 +574,6 @@ input[type=range]::-moz-range-thumb {
     color: var(--faint);
     font-size: .74rem;
     margin: 9px 0 0
-}
-
-.result-divider {
-    border-top: 1px dashed var(--line);
-    margin: 22px 0
-}
-
-.result-context {
-    font-size: .9rem;
-    color: var(--muted)
 }
 
 .deal-card {
@@ -935,22 +918,6 @@ input[type=range]::-moz-range-thumb {
 .whatif-card>p {
     color: var(--muted);
     font-size: .86rem
-}
-
-.factor-list {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 23px
-}
-
-.factor-list span {
-    padding: 7px 10px;
-    border-radius: 8px;
-    border: 1px solid var(--line);
-    background: var(--panel2);
-    font-size: .72rem;
-    color: var(--muted)
 }
 
 .whatif-sliders {
