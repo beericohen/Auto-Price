@@ -1,23 +1,29 @@
 /**
- * Runs the trained neural network (exported from scikit-learn) inside the browser.
+ * Runs the trained neural networks (exported from scikit-learn) inside the browser.
  * Loads assets/data/model.json (weights) and assets/data/dataset.json (listings),
  * then exposes one global object: window.CarModel.
  */
 (function () {
   const DATA_DIR = "assets/data/";
 
-  // Linear scaling functions matching scikit-learn's MinMaxScaler
+  // Linear scaling function matching scikit-learn's MinMaxScaler
   const linScale = (v, min, max) => max === min ? 0 : (v - min) / (max - min);
-  const linUnscale = (v, min, max) => v * (max - min) + min;
   
-  // Rectified Linear Unit (ReLU) activation function
-  function relu(v) { 
-    for (let i = 0; i < v.length; i++) {
-        if (v[i] < 0) {
-            v[i] = 0; 
-        }
+  // Activation functions used between the layers (the training script chooses which one;
+  // the choice is stored in model.json as architecture.activation)
+  const ACTIVATIONS = {
+    relu: v => v < 0 ? 0 : v,
+    tanh: v => Math.tanh(v),
+    logistic: v => 1 / (1 + Math.exp(-v)),
+    identity: v => v
+  };
+  function activate(vec, name) {
+    const fn = ACTIVATIONS[name];
+    if (!fn) throw new Error("Unsupported activation: " + name);
+    for (let i = 0; i < vec.length; i++) {
+        vec[i] = fn(vec[i]);
     }
-    return v; 
+    return vec;
   }
   
   // Dense (fully connected) layer math implementation
@@ -60,6 +66,7 @@
       
       this.meta = {
           hiddenLayers: this.model.architecture.hidden_layer_sizes,
+          networkCount: this.model.architecture.n_networks,
           activation: this.model.architecture.activation,
           nFeatures: this.model.feature_order.length,
           nRows: this.stats.n_rows,
@@ -74,23 +81,29 @@
       return true;
     }
 
-    // Run inference (prediction) using the loaded weights
+    // Run inference (prediction): every network predicts, then the results are averaged
     predict(inputs){
       const m = this.model;
-      const ns = {};
-      
+
+      // Values the network was trained on: the form inputs plus "mileage per year",
+      // calculated exactly like in training (mileage / (reference year - year + 1))
+      const values = { ...inputs };
+      const ageYears = Math.max(m.reference_year - Number(inputs.year), 0) + 1;
+      values.km_per_year = Number(inputs.mileage) / ageYears;
+
       // Scale numeric inputs
+      const ns = {};
       m.numeric_cols.forEach((c, i) => {
-          ns[c] = linScale(Number(inputs[c]), m.numeric_scaler.data_min[i], m.numeric_scaler.data_max[i]);
+          ns[c] = linScale(Number(values[c]), m.numeric_scaler.data_min[i], m.numeric_scaler.data_max[i]);
       });
-      
+
       // Build the input vector mapping categorical/one-hot variables
       const x = new Array(m.feature_order.length).fill(0);
       m.feature_order.forEach((col, i) => {
           if (m.numeric_cols.includes(col)) {
               x[i] = ns[col];
               return;
-          } 
+          }
           for (const g of Object.keys(m.groups)) {
               const prefix = g + "_";
               if (col.startsWith(prefix)) {
@@ -101,20 +114,25 @@
               }
           }
       });
-      
-      // Forward pass through the network layers
-      let a = x; 
-      for (let l = 0; l < m.weights.length; l++) {
-          a = dense(a, m.weights[l], m.biases[l]);
-          if (l < m.weights.length - 1) {
-              a = relu(a);
+
+      // Forward pass through every network, then average their outputs
+      let sum = 0;
+      m.networks.forEach(net => {
+          let a = x;
+          for (let l = 0; l < net.weights.length; l++) {
+              a = dense(a, net.weights[l], net.biases[l]);
+              if (l < net.weights.length - 1) {
+                  a = activate(a, m.architecture.activation);
+              }
           }
-      }
-      
-      // Unscale output back to actual currency amount
+          sum += a[0];
+      });
+      const scaledPrice = sum / m.networks.length;
+
+      // The networks output a standardised log(price): undo the standardising, then the log
       return {
-          scaledPrice: a[0],
-          price: linUnscale(a[0], m.price_scaler.data_min[0], m.price_scaler.data_max[0])
+          scaledPrice,
+          price: Math.exp(scaledPrice * m.target.std + m.target.mean)
       };
     }
 

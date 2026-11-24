@@ -4,9 +4,9 @@
 
 Live site: https://beericohen.github.io/Auto-Price/
 
-You choose a car (manufacturer, model, trim, year, owners, mileage, engine...) and a neural network
-trained on ~2,700 real Israeli listings returns an estimated price. There is no server and no backend:
-the trained network is exported to JSON and runs in JavaScript on the visitor's device.
+You choose a car (manufacturer, model, trim, year, owners, mileage, engine...) and a group of neural
+networks trained on ~2,700 real Israeli listings returns an estimated price. There is no server and no
+backend: the trained networks are exported to JSON and run in JavaScript on the visitor's device.
 
 ## What the site shows
 
@@ -15,7 +15,7 @@ the trained network is exported to JSON and runs in JavaScript on the visitor's 
 - **Market position** - where the car sits compared to similar listings, on a price scatter chart
 - **Similar cars** - the nearest real listings in the dataset
 - **Why this price?** - a "receipt" showing how much each feature (year, mileage, trim...) moves the price
-- **What-if simulator** - change year, owners or mileage and re-run the network instantly
+- **What-if simulator** - change year, owners or mileage and re-run the networks instantly
 - **Model facts** - cross-validation scores, feature importance and the network architecture
 
 ## How it works
@@ -26,12 +26,13 @@ data/autoboom_raw.csv
         v
   clean listings
         |  eda.py             16 graphs  ->  graphs/
-        |  preprocess.py      one-hot encoding + 0-1 scaling
+        |  preprocess.py      one-hot encoding + "mileage per year" feature
         v
   numeric table
-        |  train.py           MLPRegressor, random search + 5-fold cross-validation
+        |  train.py           random search + 5-fold cross-validation
+        |  model.py           5 neural networks that predict log(price), averaged
         v
-Models/MLPRegressor_tuned.pkl
+Models/price_ensemble.pkl
         |  export_model.py    weights + data as JSON
         v
 assets/data/model.json + dataset.json   ->   read by the website (assets/js/)
@@ -41,12 +42,32 @@ assets/data/model.json + dataset.json   ->   read by the website (assets/js/)
 
 | Metric (5-fold cross-validation) | Value |
 |---|---|
-| R² | 0.9053 |
-| MAE (average error) | ₪7,973 |
-| RMSE | ₪11,525 |
+| R² | 0.9163 |
+| MAE (average error) | ₪7,406 |
+| RMSE | ₪10,783 |
 
-The final network has two hidden layers (128 and 64 neurons, ReLU) and is trained on the full dataset
-after the hyper-parameters were chosen.
+The final model is an average of 5 networks. Each has two hidden layers (64 and 32 neurons, tanh) and
+is trained on the full dataset after the hyper-parameters were chosen.
+
+### How the model gets more out of the same data
+
+The first version (one network predicting the price directly) scored R² 0.9053 / MAE ₪7,973.
+Without adding a single listing, these changes improved it:
+
+- **Predict log(price).** A ₪5,000 mistake matters far more on a ₪30k car than on a ₪300k car. Training on
+  the logarithm of the price makes the network care about percentage error instead of shekels.
+- **Average several networks.** Each network starts from different random weights and ends up a little
+  different. Averaging 5 of them cancels out their individual mistakes, so one unlucky network can no longer
+  drag the price in a wrong direction. The browser runs all 5 and averages them.
+- **A new feature: mileage per year.** `mileage / (2026 - year + 1)` tells the network whether a car was
+  driven a lot or a little *for its age*, which neither year nor mileage shows alone.
+- **A wider hyper-parameter search.** More layer shapes and a wider range of regularisation.
+- **Honest scoring.** Scaling is learned inside each cross-validation fold (it used to be learned from all the
+  data first), and the final score uses different folds than the ones used to pick the settings, so the
+  numbers are not flattered by the search.
+
+More accuracy beyond this needs new information (for example last test date or the date the car went on the
+road), not a bigger network: with ~2,700 listings and 117 models, a bigger network mostly memorises.
 
 ## Exploratory data analysis (EDA)
 
@@ -86,7 +107,7 @@ Auto-Price/
 ├── index.html              the website
 ├── assets/
 │   ├── css/style.css       styling (dark / light theme)
-│   ├── js/model.js         runs the neural network in the browser
+│   ├── js/model.js         runs the neural networks in the browser
 │   ├── js/chart.js         SVG scatter chart
 │   ├── js/main.js          page logic (form, results, what-if, receipt)
 │   ├── data/               model.json + dataset.json (created by export_model.py)
@@ -97,10 +118,11 @@ Auto-Price/
 │   ├── clean_data.py       step 1
 │   ├── eda.py              step 2
 │   ├── preprocess.py       step 3
+│   ├── model.py            the price model (log price, 5 networks averaged, scaling inside)
 │   ├── train.py            step 4
 │   ├── export_model.py     step 5
 │   └── main.py             runs steps 1-5
-├── data/                   raw listings + the scalers
+├── data/                   raw listings, cleaned listings, processed table
 ├── Models/                 trained model + its metrics
 └── graphs/                 EDA images
 ```
@@ -122,7 +144,9 @@ python src/main.py
 ```
 
 This runs the whole pipeline and overwrites `graphs/`, `Models/` and `assets/data/`.
-Training takes a few minutes (30 hyper-parameter combinations x 5 folds).
+Training takes around 10 minutes on a single CPU core (30 hyper-parameter combinations x 5 folds, then
+5 networks x 5 folds for the final score). Change `N_MODELS` in `src/config.py` to average more or fewer
+networks (more networks = steadier prices, but a bigger `model.json`).
 
 To use new data, replace `data/autoboom_raw.csv`. Required columns:
 `manufacturer, model, submodel, year, hand, mileage, engine_liters, horsepower, fuel, transmission, drive_type, body_color, price`.

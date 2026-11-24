@@ -13,8 +13,13 @@ RAW_CSV = os.path.join(DATA_DIR, "autoboom_raw.csv")          # input: collected
 CLEAN_CSV = os.path.join(DATA_DIR, "autoboom_clean.csv")      # after cleaning
 PROCESSED_CSV = os.path.join(DATA_DIR, "preprocessing.csv")   # one-hot + scaled, ready for the model
 
-FEATURES_SCALER = os.path.join(DATA_DIR, "scaler.pkl")        # scales year/hand/engine/hp/mileage
-PRICE_SCALER = os.path.join(DATA_DIR, "minmax_scaler.pkl")    # scales the price (target)
-
-MODEL_PATH = os.path.join(MODELS_DIR, "MLPRegressor_tuned.pkl")
+# The scalers are now part of the trained model itself (see model.py), so there are no separate scaler files.
+MODEL_PATH = os.path.join(MODELS_DIR, "price_ensemble.pkl")
 METRICS_PATH = os.path.join(MODELS_DIR, "metrics.json")       # cross-validation scores
+
+# "Mileage per year" is computed as mileage / (REFERENCE_YEAR - year + 1). The same value is exported
+# to the website, so the browser computes the feature exactly like training did.
+REFERENCE_YEAR = 2026
+
+# How many neural networks are averaged. More networks = steadier prices, but a bigger model.json.
+N_MODELS = 5

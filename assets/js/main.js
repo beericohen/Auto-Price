@@ -316,6 +316,10 @@ async function boot() {
   $("#stat-features").textContent = M.meta.nFeatures;
   $("#stat-hidden-1").textContent = M.meta.hiddenLayers[0];
   $("#stat-hidden-2").textContent = M.meta.hiddenLayers[1];
+  $("#stat-networks").textContent = M.meta.networkCount;
+  document.querySelectorAll(".stat-activation").forEach(el => {
+    el.textContent = M.meta.activation === "relu" ? "ReLU" : M.meta.activation;
+  });
 
   // Training date
   const trained = new Date(M.meta.trainedAt + "T00:00:00");

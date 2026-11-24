@@ -1,7 +1,7 @@
 """Step 5 - export the trained network and the data to JSON files for the website.
 
-The website runs the neural network in the browser, so it needs:
-  assets/data/model.json    -> weights, biases, scaler min/max values, column order, metrics
+The website runs the neural networks in the browser, so it needs:
+  assets/data/model.json    -> weights and biases of every network, scaling values, column order, metrics
   assets/data/dataset.json  -> the listings (for charts and similar cars) and dropdown options
 """
 import json
@@ -11,9 +11,12 @@ import joblib
 import numpy as np
 import pandas as pd
 
-from config import (MODEL_PATH, FEATURES_SCALER, PRICE_SCALER, PROCESSED_CSV,
-                    METRICS_PATH, SITE_DATA_DIR)
+from config import MODEL_PATH, PROCESSED_CSV, METRICS_PATH, SITE_DATA_DIR, REFERENCE_YEAR
+from model import PriceEnsemble  # noqa: F401  (needed so joblib can load the saved model)
 from preprocess import NUMERIC_COLS
+
+# The listings shown on the site use these columns (km_per_year is computed, not a listing field)
+RECORD_NUMERIC_COLS = [c for c in NUMERIC_COLS if c != "km_per_year"]
 
 # One-hot column groups: "fuel_Diesel" belongs to the group "fuel"
 CATEGORY_GROUPS = ["manufacturer", "submodel", "model", "fuel", "transmission", "drive_type"]
@@ -23,7 +26,7 @@ LABELS = {
     "manufacturer": "Manufacturer", "model": "Model", "submodel": "Trim / submodel",
     "fuel": "Fuel type", "transmission": "Transmission", "drive_type": "Drive type",
     "year": "Year", "hand": "Owners", "engine_liters": "Engine size",
-    "horsepower": "Horsepower", "mileage": "Mileage",
+    "horsepower": "Horsepower", "mileage": "Mileage", "km_per_year": "Mileage per year",
 }
 
 
@@ -32,12 +35,13 @@ def group_columns(feature_cols, group):
     return [c for c in feature_cols if c.startswith(group + "_")]
 
 
-def feature_importance(model, feature_cols):
-    """Rough importance: sum of absolute first-layer weights per feature (one-hot columns combined)."""
-    weight_per_column = np.abs(model.coefs_[0]).sum(axis=1)
+def feature_importance(ensemble, feature_cols):
+    """Rough importance: sum of absolute first-layer weights per feature (one-hot columns combined),
+    averaged over all the networks."""
+    weight_per_column = np.mean([np.abs(net.coefs_[0]).sum(axis=1) for net in ensemble.models_], axis=0)
     by_column = dict(zip(feature_cols, weight_per_column))
 
-    totals = {name: by_column[name] for name in NUMERIC_COLS}
+    totals = {name: by_column[name] for name in NUMERIC_COLS}  # includes km_per_year
     for group in CATEGORY_GROUPS:
         totals[group] = sum(by_column[c] for c in group_columns(feature_cols, group))
 
@@ -46,10 +50,9 @@ def feature_importance(model, feature_cols):
     return [{"key": k, "label": LABELS[k], "pct": round(v / grand_total * 100, 2)} for k, v in ranked]
 
 
-def build_records(df, feature_cols, features_scaler, price_scaler):
-    """Turn the one-hot / scaled table back into readable listings (real units, text categories)."""
-    records = pd.DataFrame(features_scaler.inverse_transform(df[NUMERIC_COLS]), columns=NUMERIC_COLS)
-    records["price"] = price_scaler.inverse_transform(df[["price"]])[:, 0]
+def build_records(df, feature_cols):
+    """Turn the one-hot table back into readable listings (real units, text categories)."""
+    records = df[RECORD_NUMERIC_COLS + ["price"]].copy()
 
     # For each group, the column that equals 1 tells us the original text value
     for group in CATEGORY_GROUPS:
@@ -69,52 +72,58 @@ def build_records(df, feature_cols, features_scaler, price_scaler):
 def export_model():
     os.makedirs(SITE_DATA_DIR, exist_ok=True)
 
-    model = joblib.load(MODEL_PATH)
-    features_scaler = joblib.load(FEATURES_SCALER)
-    price_scaler = joblib.load(PRICE_SCALER)
+    ensemble = joblib.load(MODEL_PATH)
+    first = ensemble.models_[0]
     with open(METRICS_PATH) as f:
         metrics = json.load(f)
 
     df = pd.read_csv(PROCESSED_CSV)
     feature_cols = [c for c in df.columns if c != "price"]
-    assert len(feature_cols) == model.n_features_in_, "Processed data does not match the trained model"
+    assert feature_cols == ensemble.feature_cols_, "Processed data does not match the trained model"
 
     # ---- model.json: everything the browser needs to run the network ----
     model_json = {
         "feature_order": feature_cols,
-        "numeric_cols": NUMERIC_COLS,
+        "numeric_cols": ensemble.numeric_cols_,
         "numeric_scaler": {
-            "cols": NUMERIC_COLS,
-            "data_min": features_scaler.data_min_.tolist(),
-            "data_max": features_scaler.data_max_.tolist(),
+            "cols": ensemble.numeric_cols_,
+            "data_min": ensemble.scaler_.data_min_.tolist(),
+            "data_max": ensemble.scaler_.data_max_.tolist(),
         },
-        "price_scaler": {
-            "data_min": price_scaler.data_min_.tolist(),
-            "data_max": price_scaler.data_max_.tolist(),
-        },
+        # The networks predict a standardised log(price): price = exp(output * std + mean)
+        "target": {"transform": "log_standardized", "mean": ensemble.target_mean_, "std": ensemble.target_std_},
+        # km_per_year = mileage / (reference_year - year + 1), the same formula training used
+        "reference_year": REFERENCE_YEAR,
         "architecture": {
-            "hidden_layer_sizes": list(model.hidden_layer_sizes),
-            "activation": model.activation,
-            "out_activation": model.out_activation_,
-            "n_layers": model.n_layers_,
+            "hidden_layer_sizes": list(first.hidden_layer_sizes),
+            "activation": first.activation,
+            "out_activation": first.out_activation_,
+            "n_layers": first.n_layers_,
+            "n_networks": len(ensemble.models_),
         },
-        "weights": [w.tolist() for w in model.coefs_],
-        "biases": [b.tolist() for b in model.intercepts_],
+        # The browser runs every network and averages their outputs
+        "networks": [
+            {
+                "weights": [np.round(w, 5).tolist() for w in net.coefs_],
+                "biases": [np.round(b, 5).tolist() for b in net.intercepts_],
+            }
+            for net in ensemble.models_
+        ],
         "groups": {g: [c[len(g) + 1:] for c in group_columns(feature_cols, g)] for g in CATEGORY_GROUPS},
-        "validation": {k: metrics[k] for k in ("mae", "rmse", "r2", "method")},
-        "feature_importance": feature_importance(model, feature_cols),
+        "validation": {k: metrics[k] for k in ("mae", "rmse", "r2", "method", "n_models")},
+        "feature_importance": feature_importance(ensemble, feature_cols),
         "feature_importance_method": (
             "Sum of absolute input-layer weight magnitudes per feature (one-hot groups combined), "
-            "normalized to 100%. Reflects the trained network's sensitivity to each feature -- "
+            "averaged over all networks and normalized to 100%. Reflects the trained network's sensitivity to each feature -- "
             "not a SHAP/₪ decomposition."
         ),
         "trained_at": metrics["trained_at"],
-        "export_version": 2,
+        "export_version": 3,
     }
-    write_json(os.path.join(SITE_DATA_DIR, "model.json"), model_json)
+    write_json(os.path.join(SITE_DATA_DIR, "model.json"), model_json, compact=True)
 
     # ---- dataset.json: listings + dropdown options + summary numbers ----
-    records = build_records(df, feature_cols, features_scaler, price_scaler)
+    records = build_records(df, feature_cols)
 
     # Which manufacturer / submodels belong to each model (for the cascading dropdowns)
     model_to_manufacturer = records.groupby("model")["manufacturer"].agg(lambda s: s.value_counts().idxmax()).to_dict()
@@ -156,9 +165,13 @@ def export_model():
     write_json(os.path.join(SITE_DATA_DIR, "dataset.json"), dataset_json)
 
 
-def write_json(path, data):
+def write_json(path, data, compact=False):
+    """compact=True drops all spaces/newlines (used for model.json, which is mostly long weight lists)."""
     with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=4)
+        if compact:
+            json.dump(data, f, separators=(",", ":"))
+        else:
+            json.dump(data, f, indent=4)
     print(f"Wrote {path} ({os.path.getsize(path) / 1024:.0f} KB)")
 
 
