@@ -84,7 +84,7 @@
 
       // Draw X-axis title
       const xl = E("text", { x: P.l + iw / 2, y: H - 10, "text-anchor": "middle", class: "axis-title" });
-      xl.textContent = this.axis === "mileage" ? "MILEAGE (KM)" : "YEAR";
+      xl.textContent = this.axis === "mileage" ? "קילומטראז' (ק״מ)" : "שנה";
       this.svg.append(xl);
 
       // Plot market data points
@@ -105,7 +105,7 @@
         const pin = E("circle", { cx: x, cy: y, r: 6, class: "you-point" });
         const lab = E("text", { x, y: y - 20, "text-anchor": "middle", class: "you-label" });
         
-        lab.textContent = "YOUR CAR";
+        lab.textContent = "הרכב שלך";
         this.svg.append(halo, pin, lab);
       }
     }

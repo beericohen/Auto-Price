@@ -176,7 +176,7 @@
       return {
           percentile: Math.round((lowerPricedCount / pool.length) * 100),
           count: pool.length,
-          scope: same.length >= 8 ? `${inputs.manufacturer} ${inputs.model}` : "the full dataset",
+          scope: same.length >= 8 ? `${inputs.manufacturer} ${inputs.model}` : "כל מאגר הנתונים",
           comparableCount: same.length
       };
     }
@@ -258,15 +258,15 @@
       const basePrice = Math.max(0, this.predict(ref).price);
 
       const FACTORS = [
-        { key: "year", label: "Year", fmt: v => `${v}` },
-        { key: "mileage", label: "Mileage", fmt: v => `${Math.round(v).toLocaleString("en-US")} km` },
-        { key: "submodel", label: "Trim / submodel", fmt: v => `${v}` },
-        { key: "hand", label: "Owners", fmt: v => (v == 1 ? "1 owner" : `${v} owners`) },
-        { key: "engine_liters", label: "Engine size", fmt: v => `${(+v).toFixed(1)} L` },
-        { key: "horsepower", label: "Horsepower", fmt: v => `${v} hp` },
-        { key: "fuel", label: "Fuel type", fmt: v => `${v}` },
-        { key: "transmission", label: "Transmission", fmt: v => `${v}` },
-        { key: "drive_type", label: "Drive type", fmt: v => `${v}` }
+        { key: "year", label: "שנה", fmt: v => `${v}` },
+        { key: "mileage", label: "קילומטראז'", fmt: v => `${Math.round(v).toLocaleString("en-US")} ק״מ` },
+        { key: "submodel", label: "רמת גימור / תת־דגם", fmt: v => `${v}` },
+        { key: "hand", label: "יד", fmt: v => `יד ${v}` },
+        { key: "engine_liters", label: "נפח מנוע", fmt: v => `${(+v).toFixed(1)} ליטר` },
+        { key: "horsepower", label: "כוח סוס", fmt: v => `${v} כ״ס` },
+        { key: "fuel", label: "סוג דלק", fmt: v => (window.HE.fuel[v] || v) },
+        { key: "transmission", label: "תיבת הילוכים", fmt: v => (window.HE.transmission[v] || v) },
+        { key: "drive_type", label: "סוג הנעה", fmt: v => (window.HE.drive_type[v] || v) }
       ];
 
       const items = FACTORS.map(f => {

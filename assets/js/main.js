@@ -9,11 +9,11 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 
 // Formatting utilities
-const money = (n) => `₪${Math.round(n).toLocaleString("en-US")}`;
+const money = (n) => `\u2066₪${Math.round(n).toLocaleString("en-US")}\u2069`;
 const whole = (n) => Math.round(n).toLocaleString("en-US");
 
 // Dropdown population helper
-function fill(sel, values, placeholder) {
+function fill(sel, values, placeholder, labels) {
   sel.innerHTML = "";
   if (placeholder) {
     const o = document.createElement("option");
@@ -26,7 +26,7 @@ function fill(sel, values, placeholder) {
   for (const v of values || []) {
     const o = document.createElement("option");
     o.value = v;
-    o.textContent = v;
+    o.textContent = (labels && labels[v]) || v;
     sel.append(o);
   }
 }
@@ -63,7 +63,7 @@ function animateNumber(el, to, duration = 650) {
 }
 
 // Signed money formatting, e.g. "+₪4,200" / "−₪1,100"
-const moneySigned = (n) => `${n > 0 ? "+" : n < 0 ? "\u2212" : "±"}₪${Math.round(Math.abs(n)).toLocaleString("en-US")}`;
+const moneySigned = (n) => `\u2066${n > 0 ? "+" : n < 0 ? "\u2212" : "±"}₪${Math.round(Math.abs(n)).toLocaleString("en-US")}\u2069`;
 
 // ---------- Theme toggle ----------
 function setupTheme() {
@@ -107,7 +107,7 @@ function setupStepper() {
 
   function goTo(n, dir) {
     if (n > current && !requiredOk(current)) {
-      $("#load-status").textContent = "Choose a manufacturer, model and submodel first.";
+      $("#load-status").textContent = "בחרו קודם יצרן, דגם ותת־דגם.";
       panel.classList.remove("shake");
       void panel.offsetWidth;
       panel.classList.add("shake");
@@ -154,9 +154,9 @@ function dealScore(value, asking) {
   const ratio = asking / value;
   const score = Math.max(0, Math.min(100, Math.round(100 - (ratio - 0.7) * 100)));
 
-  if (ratio <= 0.9) return { score, label: "EXCELLENT DEAL", cls: "good" };
-  if (ratio <= 1.05) return { score, label: "FAIR PRICE", cls: "fair" };
-  return { score, label: "POTENTIALLY OVERPRICED", cls: "bad" };
+  if (ratio <= 0.9) return { score, label: "עסקה מצוינת", cls: "good" };
+  if (ratio <= 1.05) return { score, label: "מחיר הוגן", cls: "fair" };
+  return { score, label: "ייתכן שהמחיר מופרז", cls: "bad" };
 }
 
 // Main application startup routine
@@ -166,7 +166,7 @@ async function boot() {
   try {
     await window.CarModel.ready;
   } catch (e) {
-    status.textContent = "We couldn't load the valuation data. Check that assets/data/model.json and assets/data/dataset.json exist, then refresh.";
+    status.textContent = "לא הצלחנו לטעון את נתוני ההערכה. ודאו שהקבצים assets/data/model.json ו-assets/data/dataset.json קיימים ורעננו את הדף.";
     console.error(e);
     return;
   }
@@ -184,23 +184,23 @@ async function boot() {
   const trans = $("#f-transmission");
   const drive = $("#f-drive");
   
-  fill(man, M.options.manufacturer, "Choose manufacturer");
-  fill(fuel, M.options.fuel);
-  fill(trans, M.options.transmission);
-  fill(drive, M.options.drive_type);
+  fill(man, M.options.manufacturer, "בחרו יצרן");
+  fill(fuel, M.options.fuel, null, window.HE.fuel);
+  fill(trans, M.options.transmission, null, window.HE.transmission);
+  fill(drive, M.options.drive_type, null, window.HE.drive_type);
   
   model.disabled = true;
   sub.disabled = true;
-  fill(model, [], "Choose manufacturer first");
-  fill(sub, [], "Choose model first");
+  fill(model, [], "בחרו קודם יצרן");
+  fill(sub, [], "בחרו קודם דגם");
   
   // Set up range sliders and formatting
   const ranges = [
     ["#f-year", (v) => v],
-    ["#f-hand", (v) => (v == 1 ? `${v} owner` : `${v} owners`)],
-    ["#f-mileage", (v) => `${whole(v)} km`],
-    ["#f-engine", (v) => `${(+v).toFixed(1)} L`],
-    ["#f-horsepower", (v) => `${v} hp`],
+    ["#f-hand", (v) => `יד ${v}`],
+    ["#f-mileage", (v) => `${whole(v)} ק״מ`],
+    ["#f-engine", (v) => `${(+v).toFixed(1)} ליטר`],
+    ["#f-horsepower", (v) => `${v} כ״ס`],
   ];
   
   ranges.forEach(([s, fmt]) => {
@@ -215,15 +215,15 @@ async function boot() {
   // Handle cascading dropdowns
   man.addEventListener("change", () => {
     const models = M.manufacturerToModels[man.value] || [];
-    fill(model, models, "Choose model");
+    fill(model, models, "בחרו דגם");
     model.disabled = models.length === 0;
     sub.disabled = true;
-    fill(sub, [], "Choose model first");
+    fill(sub, [], "בחרו קודם דגם");
   });
   
   model.addEventListener("change", () => {
     const subs = M.modelToSubmodels[model.value] || [];
-    fill(sub, subs, "Choose submodel");
+    fill(sub, subs, "בחרו תת־דגם");
     sub.disabled = subs.length === 0;
   });
   
@@ -248,7 +248,7 @@ async function boot() {
     grid.innerHTML = "";
     
     if (!rows.length) {
-      grid.innerHTML = '<div class="empty-card">No comparable vehicles were found in the supplied dataset.</div>';
+      grid.innerHTML = '<div class="empty-card">לא נמצאו רכבים דומים במאגר הנתונים.</div>';
       return;
     }
     
@@ -262,11 +262,11 @@ async function boot() {
           <span>${r.year}</span>
         </div>
         <div class="similar-meta">
-          ${r.submodel} · ${whole(r.mileage)} km · ${r.hand} owner${r.hand == 1 ? "" : "s"}
+          ${r.submodel} · ${whole(r.mileage)} ק״מ · יד ${r.hand}
         </div>
         <div class="similar-bottom">
           <strong>${money(r.price)}</strong>
-          <span class="${d >= 0 ? "above" : "below"}">${d >= 0 ? "+" : ""}${money(d)} vs estimate</span>
+          <span class="${d >= 0 ? "above" : "below"}">${moneySigned(d)} לעומת ההערכה</span>
         </div>
       `;
       grid.append(card);
@@ -282,11 +282,11 @@ async function boot() {
     $("#dash-models").textContent = whole(S.models);
     $("#dash-median").textContent = money(S.medianPrice);
     $("#dash-average").textContent = money(S.averagePrice);
-    $("#dash-mileage").textContent = whole(S.averageMileage) + " km";
+    $("#dash-mileage").textContent = whole(S.averageMileage) + " ק״מ";
     
     const bars = (id, data) => {
       if (!data?.length) {
-        $(id).innerHTML = "<p>No data available.</p>";
+        $(id).innerHTML = "<p>אין נתונים זמינים.</p>";
         return;
       }
       const max = Math.max(...data.map((x) => x[1])) || 1;
@@ -323,14 +323,14 @@ async function boot() {
 
   // Training date
   const trained = new Date(M.meta.trainedAt + "T00:00:00");
-  $("#stat-trained").textContent = trained.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  $("#stat-trained").textContent = trained.toLocaleDateString("he-IL", { year: "numeric", month: "short", day: "numeric" });
 
   // Feature importance bars
-  $("#importance-method").textContent = M.meta.featureImportanceMethod;
+  $("#importance-method").textContent = M.meta.featureImportanceMethod.startsWith("Sum of absolute") ? "סכום גדלי המשקלים המוחלטים של שכבת הקלט לכל מאפיין (קבוצות one-hot מאוחדות), בממוצע על כל הרשתות ומנורמל ל-100%. משקף את רגישות הרשת המאומנת לכל מאפיין — לא פירוק SHAP או פירוק בשקלים." : M.meta.featureImportanceMethod;
   $("#importance-bars").innerHTML = M.meta.featureImportance
     .map((it) => `
       <div class="imp-row">
-        <span>${it.label}</span>
+        <span>${window.HE.importance[it.key] || it.label}</span>
         <div class="imp-track"><i class="imp-fill" style="--pct:${it.pct}%"></i></div>
         <b>${it.pct}%</b>
       </div>
@@ -342,7 +342,7 @@ async function boot() {
       $$(".mode-toggle button").forEach((x) => x.classList.remove("active"));
       b.classList.add("active");
       mode = b.dataset.mode;
-      $("#submit-label").textContent = mode === "buy" ? "Calculate market value" : "Calculate asking price";
+      $("#submit-label").textContent = mode === "buy" ? "חישוב שווי שוק" : "חישוב מחיר מבוקש";
     };
   });
   
@@ -352,11 +352,11 @@ async function boot() {
     const xs = inputs();
     
     if (!xs.manufacturer || !xs.model || !xs.submodel) {
-      status.textContent = "Choose a manufacturer, model and submodel first.";
+      status.textContent = "בחרו קודם יצרן, דגם ותת־דגם.";
       return;
     }
     
-    status.textContent = "ANALYZING MARKET DATA…";
+    status.textContent = "מנתח נתוני שוק…";
     $("#valuation-form").classList.add("is-loading");
     $(".calc-submit").classList.add("is-busy");
     
@@ -379,29 +379,29 @@ async function boot() {
       const cov = M.coverage(xs);
       
       $("#percentile").textContent = pos.percentile;
-      $("#position-marker").style.left = `${pos.percentile}%`;
+      $("#position-marker").style.insetInlineStart = `${pos.percentile}%`;
       $("#position-scope").textContent = pos.scope;
       
       $("#position-title").textContent =
         pos.percentile >= 70
-          ? "Priced above most comparable listings"
+          ? "מחיר גבוה מרוב המודעות הדומות"
           : pos.percentile <= 30
-          ? "Priced below most comparable listings"
-          : "Around the middle of the market";
+          ? "מחיר נמוך מרוב המודעות הדומות"
+          : "באמצע השוק";
           
-      $("#position-text").textContent = `Your car is cheaper than ${pos.percentile}% of ${pos.count.toLocaleString()} ${pos.scope.toLowerCase()}.`;
-      $("#market-summary").textContent = `${pos.comparableCount} ${xs.manufacturer} ${xs.model} listings are available for comparison.`;
+      $("#position-text").textContent = `הרכב שלכם יקר מ-${pos.percentile}% מתוך ${whole(pos.count)} מודעות (${pos.scope}).`;
+      $("#market-summary").textContent = `${pos.comparableCount} מודעות ${xs.manufacturer} ${xs.model} זמינות להשוואה.`;
       
       chart.setYou({ mileage: xs.mileage, year: xs.year, price });
       renderSimilar(xs, price);
       
       const covScore = cov.level === "High" ? 90 : cov.level === "Medium" ? 65 : 35;
-      $("#coverage-level").textContent = cov.level;
+      $("#coverage-level").textContent = window.HE.coverage[cov.level] || cov.level;
       $("#coverage-fill").style.width = covScore + "%";
       
       $("#coverage-text").textContent = cov.count
-        ? `${cov.count} matching ${xs.manufacturer} ${xs.model} listings found; reliability reflects dataset coverage and similarity, not a statistical confidence interval.`
-        : "No matching model listings found, so coverage is limited.";
+        ? `נמצאו ${cov.count} מודעות ${xs.manufacturer} ${xs.model} תואמות; המהימנות משקפת כיסוי ודמיון במאגר, ולא רווח סמך סטטיסטי.`
+        : "לא נמצאו מודעות תואמות לדגם, ולכן הכיסוי מוגבל.";
         
       const asking = +$("#f-asking").value;
       const dc = $("#deal-card");
@@ -413,12 +413,12 @@ async function boot() {
         $("#deal-score").textContent = d.score + " / 100";
         $("#deal-label").textContent = d.label;
         $("#deal-fill").style.width = d.score + "%";
-        $("#deal-explain").textContent = `Seller asks ${money(asking)} — ${Math.round((Math.abs(price - asking) / price) * 100)}% ${asking < price ? "below" : "above"} the model estimate.`;
+        $("#deal-explain").textContent = `המוכר מבקש ${money(asking)} — ${Math.round((Math.abs(price - asking) / price) * 100)}% ${asking < price ? "מתחת" : "מעל"} להערכת המודל.`;
       } else {
         dc.hidden = true;
       }
       
-      status.textContent = "VALUATION COMPLETE";
+      status.textContent = "ההערכה הושלמה";
       
       // Update What-If Simulator (year / owners / mileage all seeded from this result)
       const wiYear = $("#whatif-year"), wiHand = $("#whatif-hand"), wiMileage = $("#whatif-mileage");
@@ -428,7 +428,7 @@ async function boot() {
       [wiYear, wiHand, wiMileage].forEach((el) => el.dispatchEvent(new Event("input")));
       $("#whatif-current").textContent = money(price);
       $("#whatif-new").textContent = money(price);
-      $("#whatif-delta").textContent = "Move a slider to run another real model prediction.";
+      $("#whatif-delta").textContent = "הזיזו מחוון כדי להריץ חיזוי נוסף של המודל.";
       $("#whatif-delta").classList.remove("flash");
 
       renderReceipt(M, xs, price);
@@ -437,7 +437,7 @@ async function boot() {
       
     } catch (err) {
       console.error(err);
-      status.textContent = "We couldn't calculate this valuation. Please check the selected vehicle details and try again.";
+      status.textContent = "לא הצלחנו לחשב את ההערכה. בדקו את פרטי הרכב שנבחרו ונסו שוב.";
     } finally {
       $("#valuation-form").classList.remove("is-loading");
       $(".calc-submit").classList.remove("is-busy");
@@ -447,8 +447,8 @@ async function boot() {
   // What-If Simulator: year / owners / mileage each re-run the real model
   const wiFmt = {
     "#whatif-year": (v) => `${v}`,
-    "#whatif-hand": (v) => (v == 1 ? "1 owner" : `${v} owners`),
-    "#whatif-mileage": (v) => `${whole(v)} km`,
+    "#whatif-hand": (v) => `יד ${v}`,
+    "#whatif-mileage": (v) => `${whole(v)} ק״מ`,
   };
   $$("#whatif-year, #whatif-hand, #whatif-mileage").forEach((el) => {
     slider(el);
@@ -470,7 +470,7 @@ async function boot() {
 
       const d = p - lastPrice;
       const note = $("#whatif-delta");
-      note.textContent = `${d >= 0 ? "+" : ""}${money(d)} vs current estimate · actual model re-run`;
+      note.textContent = `${moneySigned(d)} לעומת ההערכה הנוכחית · הרצה אמיתית של המודל`;
       note.classList.remove("flash");
       void note.offsetWidth;
       note.classList.add("flash");
@@ -485,18 +485,18 @@ async function boot() {
     $("#receipt").hidden = false;
 
     $("#receipt-car").textContent = `${xs.manufacturer} ${xs.model} ${xs.submodel}`;
-    $("#receipt-date").textContent = new Date().toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+    $("#receipt-date").textContent = new Date().toLocaleDateString("he-IL", { year: "numeric", month: "short", day: "numeric" });
     $("#receipt-base-value").textContent = money(exp.basePrice);
     $("#receipt-base-note").textContent = exp.baseline._scoped
-      ? `(typical ${xs.manufacturer} ${xs.model})`
-      : "(typical car in the dataset)";
+      ? `(${xs.manufacturer} ${xs.model} טיפוסי)`
+      : "(רכב טיפוסי במאגר)";
 
     const items = [...exp.items];
     if (Math.abs(exp.residual) >= 50) {
       items.push({
         key: "residual",
-        label: "Other model interactions",
-        fromLabel: "non-linear effects beyond single-factor swaps",
+        label: "אינטראקציות נוספות במודל",
+        fromLabel: "השפעות לא ליניאריות מעבר להחלפת גורם בודד",
         toLabel: "",
         delta: exp.residual,
         isResidual: true,
@@ -506,7 +506,7 @@ async function boot() {
     const itemsWrap = $("#receipt-items");
     itemsWrap.innerHTML = items.map((it, i) => {
       const cls = it.delta >= 0 ? "pos" : "neg";
-      const detail = it.isResidual ? it.fromLabel : `${it.fromLabel} → ${it.toLabel}`;
+      const detail = it.isResidual ? it.fromLabel : `${it.fromLabel} ← ${it.toLabel}`;
       return `
         <div class="receipt-item" style="animation-delay:${i * 90}ms">
           <div class="ri-text"><span class="ri-label">${it.label}</span><span class="ri-detail">${detail}</span></div>
@@ -516,7 +516,7 @@ async function boot() {
     }).join("");
 
     $("#receipt-total").textContent = money(exp.actualPrice);
-    $("#receipt-note").textContent = "Base estimate + every line above reproduces the model's actual prediction exactly.";
+    $("#receipt-note").textContent = "הערכת הבסיס בתוספת כל השורות שלמעלה משחזרת בדיוק את החיזוי בפועל של המודל.";
   }
   
   $("#cta-start").onclick = () => $("#valuation").scrollIntoView({ behavior: "smooth" });
@@ -538,6 +538,6 @@ boot().catch((err) => {
   console.error("Auto-Price startup failed:", err);
   const status = $("#load-status");
   if (status) {
-    status.textContent = "The calculator could not start. Check the browser console for the exact error.";
+    status.textContent = "המחשבון לא הצליח לעלות. בדקו את קונסולת הדפדפן לפרטי השגיאה.";
   }
 });

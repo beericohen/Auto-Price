@@ -4,5 +4,5 @@
   "r2": 0.9163,
   "method": "5-fold cross-validation",
   "n_models": 5,
-  "trained_at": "2026-11-24"
+  "trained_at": "2026-11-26"
 }
