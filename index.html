@@ -1,115 +1,319 @@
 <!doctype html>
 <html lang="he" dir="rtl">
-<head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Auto Price – מחשבון מחירי רכב יד שנייה בישראל</title>
-<meta name="description" content="הערכת שווי חינמית לרכב יד שנייה בישראל. חשבו את שווי השוק של הרכב, קבלו ציון עסקה וראו מודעות דומות — הכול בדפדפן, בעזרת רשת נוירונים מאומנת.">
-<link rel="icon" type="image/png" sizes="192x192" href="assets/images/icon.png">
-<link rel="apple-touch-icon" href="assets/images/icon.png">
-<link rel="canonical" href="https://beericohen.github.io/Auto-Price/">
-<meta property="og:type" content="website">
-<meta property="og:locale" content="he_IL">
-<meta property="og:site_name" content="Auto Price">
-<meta property="og:title" content="Auto Price – מחשבון מחירי רכב יד שנייה בישראל">
-<meta property="og:description" content="הערכת שווי לרכב יד שנייה בשוק הישראלי, ישירות בדפדפן, באמצעות רשת נוירונים מאומנת.">
-<meta property="og:url" content="https://beericohen.github.io/Auto-Price/">
-<meta property="og:image" content="https://beericohen.github.io/Auto-Price/assets/images/icon.png">
-<meta name="twitter:card" content="summary">
-<meta name="twitter:title" content="Auto Price – מחשבון מחירי רכב יד שנייה בישראל">
-<meta name="twitter:description" content="חשבו את שווי השוק של רכב יד שנייה בישראל, כולו בדפדפן.">
-<meta name="twitter:image" content="https://beericohen.github.io/Auto-Price/assets/images/icon.png">
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "WebSite",
-  "name": "Auto Price",
-  "alternateName": ["Auto-Price"],
-  "url": "https://beericohen.github.io/Auto-Price/"
-}
-</script>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/css/style.css">
-<script>(function(){try{var t=localStorage.getItem("autoprice-theme");if(!t){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";}document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-</head>
-<body>
-<nav class="site-nav"><a class="brand" href="#top"><span class="brand-mark">◉</span> Auto Price</a><div class="nav-links"><a href="#valuation">הערכת שווי</a><a href="#market">שוק</a><a href="#about">המודל</a></div><button type="button" class="theme-toggle" id="theme-toggle" aria-label="מעבר בין מצב כהה למצב בהיר" title="החלפת ערכת נושא"><span class="theme-icon icon-sun" aria-hidden="true">☀</span><span class="theme-icon icon-moon" aria-hidden="true">☾</span></button></nav>
-<main id="top">
-<section class="hero"><div class="container hero-grid"><div class="hero-copy"><div class="eyebrow">שוק הרכב יד שנייה בישראל</div><h1>שווי הרכב,<br><em>בלי ניחושים.</em></h1><p>העריכו את שווי השוק של רכב יד שנייה בעזרת רשת הנוירונים המאומנת של Auto-Price — כולו בתוך הדפדפן שלכם.</p><div class="hero-actions"><button class="btn btn-primary" id="cta-start">העריכו את הרכב שלי <span>←</span></button><span class="hero-note">חינם · בלי הרשמה · בלי שרת</span></div></div><div class="hero-visual"><div class="visual-grid"></div><div class="visual-orbit orbit-a"></div><div class="visual-orbit orbit-b"></div><div class="visual-tag">הערכה<br>חיה</div></div></div></section>
-<section class="section" id="valuation"><div class="container"><div class="section-head"><div><div class="eyebrow">01 / הערכת שווי</div><h2>ספרו לנו על הרכב.</h2></div><p>אותם נתונים שבהם משתמש המודל בדפדפן. שנו אותם והמודל יחשב מחדש מיד.</p></div>
-<div class="mode-toggle" role="group" aria-label="מצב הערכה"><button type="button" class="active" data-mode="buy">קנייה <span>האם זה שווה את המחיר?</span></button><button type="button" data-mode="sell">מכירה <span>כמה כדאי לבקש?</span></button></div>
-<div class="calc-layout">
-<form class="calc-panel" id="valuation-form" novalidate>
-
-<div class="step-header">
-  <div class="step-dots" role="tablist" aria-label="שלבי טופס ההערכה">
-    <div class="step-dot active" data-dot="1" role="tab" tabindex="0" aria-selected="true"><span class="step-dot-num">1</span><span class="step-dot-name">רכב</span></div>
-    <div class="step-dot" data-dot="2" role="tab" tabindex="0" aria-selected="false"><span class="step-dot-num">2</span><span class="step-dot-name">מצב</span></div>
-    <div class="step-dot" data-dot="3" role="tab" tabindex="0" aria-selected="false"><span class="step-dot-num">3</span><span class="step-dot-name">מנוע</span></div>
-  </div>
-  <div class="step-bar"><i id="step-bar-fill"></i></div>
-</div>
-
-<div class="form-steps" id="form-steps">
-  <div class="form-step is-active" data-step="1">
-    <div class="field-group"><div class="field-group-label">הרכב</div><div class="field-row three"><div class="field"><label for="f-manufacturer">יצרן</label><select id="f-manufacturer" required></select></div><div class="field"><label for="f-model">דגם</label><select id="f-model" required></select></div><div class="field"><label for="f-submodel">רמת גימור / תת־דגם</label><select id="f-submodel" required></select></div></div><div class="field-row three spaced"><div class="field"><label for="f-fuel">דלק</label><select id="f-fuel"></select></div><div class="field"><label for="f-transmission">תיבת הילוכים</label><select id="f-transmission"></select></div><div class="field"><label for="f-drive">סוג הנעה</label><select id="f-drive"></select></div></div></div>
-    <div class="step-nav"><span></span><button type="button" class="btn btn-primary step-next" data-goto="2">הבא: מצב <span>←</span></button></div>
-  </div>
-
-  <div class="form-step" data-step="2">
-    <div class="field-group no-border"><div class="field-group-label">מצב ושימוש</div><div class="field-row three"><div class="field"><label for="f-year">שנה <output data-out-for="f-year">2020</output></label><input type="range" id="f-year" min="2015" max="2026" value="2020"></div><div class="field"><label for="f-hand">יד <output data-out-for="f-hand">יד 1</output></label><input type="range" id="f-hand" min="0" max="4" value="1"></div><div class="field"><label for="f-mileage">קילומטראז' <output data-out-for="f-mileage">80,000 ק״מ</output></label><input type="range" id="f-mileage" min="0" max="390000" step="1000" value="80000"></div></div></div>
-    <div class="step-nav"><button type="button" class="btn btn-ghost step-back" data-goto="1"><span>→</span> חזרה</button><button type="button" class="btn btn-primary step-next" data-goto="3">הבא: מנוע <span>←</span></button></div>
-  </div>
-
-  <div class="form-step" data-step="3">
-    <div class="field-group no-border"><div class="field-group-label">מנוע</div><div class="field-row two"><div class="field"><label for="f-engine">נפח מנוע <output data-out-for="f-engine">1.6 ליטר</output></label><input type="range" id="f-engine" min="0" max="3.6" step="0.1" value="1.6"></div><div class="field"><label for="f-horsepower">כוח סוס <output data-out-for="f-horsepower">120 כ״ס</output></label><input type="range" id="f-horsepower" min="65" max="374" value="120"></div></div></div>
-    <div class="asking-wrap"><label for="f-asking">מחיר מבוקש <span>אופציונלי — מפעיל את ציון העסקה</span></label><div class="asking-input"><span>₪</span><input id="f-asking" type="number" min="0" step="500" placeholder="למשל 82,000"><span>מבוקש על ידי המוכר</span></div></div>
-    <div class="step-nav"><button type="button" class="btn btn-ghost step-back" data-goto="2"><span>→</span> חזרה</button><button type="submit" class="btn btn-primary calc-submit"><span id="submit-label">חישוב שווי שוק</span> <span>←</span></button></div>
-  </div>
-</div>
-
-<div id="load-status" class="error-state" role="status"></div></form>
-<aside class="result-panel" aria-live="polite"><div class="result-top"><span class="result-label">שווי שוק משוער</span><span class="live-dot">המודל מוכן</span></div><div class="price-wrap"><span>₪</span><strong id="price-value">—</strong></div><div class="range-label">טווח שוק משוער</div><div class="price-range"><strong id="range-low">—</strong><span>—</span><strong id="range-high">—</strong></div><p class="range-note">זהו טווח משוער — לא טווח חיזוי סטטיסטי ולא התחייבות.</p><div class="deal-card" id="deal-card" hidden><div><div class="mini-label">ציון עסקה</div><strong id="deal-score">—</strong><span id="deal-label">—</span></div><div class="deal-bar"><i id="deal-fill"></i></div><p id="deal-explain"></p></div><div class="coverage" id="coverage"><div class="coverage-head"><span>מהימנות החיזוי</span><strong id="coverage-level">—</strong></div><div class="coverage-track"><i id="coverage-fill"></i></div><p id="coverage-text">מבוסס על מידת הייצוג של הרכב שנבחר במאגר הנתונים.</p></div></aside></div></div></section>
-<section class="section market-section" id="market"><div class="container"><div class="section-head"><div><div class="eyebrow">02 / מיקום בשוק</div><h2>איפה הרכב שלכם עומד?</h2></div><p id="market-summary">כל נקודה היא מודעה אמיתית מתוך מאגר הנתונים.</p></div><div class="position-card"><div class="position-copy"><div class="big-percent"><span id="percentile">—</span><small>%</small></div><h3 id="position-title">חשבו הערכת שווי</h3><p id="position-text">מיקום הרכב שלכם בשוק יופיע כאן.</p><div class="position-line"><span>0%</span><div><i id="position-marker"></i></div><span>100%</span></div><div class="position-caption"><span>מחיר נמוך</span><strong id="position-scope">שוק</strong><span>מחיר גבוה</span></div></div><div class="chart-panel"><div class="chart-toolbar"><div class="axis-toggle" role="group" aria-label="ציר הגרף"><button type="button" class="active" data-axis="mileage">מחיר × קילומטראז'</button><button type="button" data-axis="year">מחיר × שנה</button></div><div class="legend"><span><i></i> שוק</span><span><i class="you-dot"></i> הרכב שלך</span></div></div><svg id="scatter-svg" role="img" aria-label="תרשים פיזור של מחירי רכב יד שנייה"></svg></div></div></div></section>
-<section class="section" id="similar"><div class="container"><div class="section-head"><div><div class="eyebrow">03 / רכבים דומים</div><h2>רכבים דומים.</h2></div><p>המודעות האמיתיות הקרובות ביותר במאגר, מדורגות לפי מאפייני הרכב.</p></div><div class="similar-grid" id="similar-grid"><div class="empty-card">הריצו הערכה כדי למצוא רכבים דומים.</div></div></div></section>
-<section class="section insight-section"><div class="container"><div class="insight-grid">
-
-<div class="insight-card" id="receipt-card">
-  <div class="eyebrow">למה המחיר הזה?</div>
-  <h2>מה עומד מאחורי המספר.</h2>
-  <p>כל שורה כאן מגיעה מהרצה מחדש של הרשת בפועל, כאשר גורם אחד מוחלף בערך טיפוסי לדגם — הפרש חיזוי אמיתי, לא פירוק מומצא.</p>
-  <div class="receipt-empty" id="receipt-empty">הריצו הערכה כדי ליצור את הקבלה.</div>
-  <div class="receipt" id="receipt" hidden>
-    <div class="receipt-head"><span id="receipt-car">—</span><span id="receipt-date"></span></div>
-    <div class="receipt-row receipt-base"><span>הערכת בסיס <small id="receipt-base-note"></small></span><span id="receipt-base-value">—</span></div>
-    <div class="receipt-items" id="receipt-items"></div>
-    <div class="receipt-divider"></div>
-    <div class="receipt-row receipt-total"><span>סה״כ משוער</span><span id="receipt-total">—</span></div>
-    <p class="receipt-note" id="receipt-note"></p>
-  </div>
-</div>
-
-<div class="whatif-card">
-  <div class="eyebrow">סימולטור "מה אם"</div>
-  <h2>שנו את הרכב. הריצו את המודל מחדש.</h2>
-  <p>שנו שנה, יד או קילומטראז' — כל שינוי מריץ מחדש את רשת הנוירונים בפועל.</p>
-  <div class="whatif-sliders">
-    <div class="field"><label for="whatif-year">שנה <output id="whatif-year-value">2020</output></label><input type="range" id="whatif-year" min="2015" max="2026" value="2020"></div>
-    <div class="field"><label for="whatif-hand">יד <output id="whatif-hand-value">יד 1</output></label><input type="range" id="whatif-hand" min="0" max="4" value="1"></div>
-    <div class="field"><label for="whatif-mileage">קילומטראז' <output id="whatif-mileage-value">80,000 ק״מ</output></label><input type="range" id="whatif-mileage" min="0" max="390000" step="1000" value="80000"></div>
-  </div>
-  <div class="whatif-values"><div><small>נוכחי</small><strong id="whatif-current">—</strong></div><div class="arrow">←</div><div><small>תרחיש</small><strong id="whatif-new">—</strong></div></div>
-  <p class="scenario-note" id="whatif-delta">הריצו קודם הערכה, ואז נסו תרחישים שונים.</p>
-</div>
-
-</div></div></section>
-<section class="section dashboard" id="dashboard"><div class="container"><div class="section-head"><div><div class="eyebrow">04 / השוק הישראלי</div><h2>מאגר הנתונים במבט מהיר.</h2></div><p>נתונים סטטיסטיים שחושבו ישירות מהרשומות המצורפות לאתר.</p></div><div class="stat-grid"><div><strong id="dash-vehicles">—</strong><span>מודעות</span></div><div><strong id="dash-makers">—</strong><span>יצרנים</span></div><div><strong id="dash-models">—</strong><span>דגמים</span></div><div><strong id="dash-median">—</strong><span>מחיר חציוני</span></div><div><strong id="dash-average">—</strong><span>מחיר ממוצע</span></div><div><strong id="dash-mileage">—</strong><span>קילומטראז' ממוצע</span></div></div><div class="dashboard-grid"><div class="data-card"><h3>היצרנים הנפוצים ביותר</h3><div id="maker-bars"></div></div><div class="data-card"><h3>מודעות לפי שנה</h3><div id="year-bars"></div></div></div></div></section>
-<section class="section about-section" id="about"><div class="container"><div class="section-head"><div><div class="eyebrow">05 / המודל</div><h2>שקיפות מעצם התכנון.</h2></div><p>אלה נתוני המודל האמיתיים מהפרויקט — בלי הגזמה בטענות הדיוק.</p></div><div class="model-grid">
-<div class="model-col">
-<div class="model-card"><div class="model-stat"><strong id="stat-r2">—</strong><span>R² באימות צולב (5 חלוקות)</span></div><div class="model-stat"><strong id="stat-mae">—</strong><span>MAE באימות צולב (5 חלוקות)</span></div><div class="model-stat"><strong id="stat-rmse">—</strong><span>RMSE באימות צולב (5 חלוקות)</span></div><div class="model-stat"><strong id="stat-rows">—</strong><span>מודעות אימון</span></div><div class="model-stat"><strong id="stat-trained">—</strong><span>תאריך אימון</span></div></div>
-<div class="importance-card"><h3>חשיבות המאפיינים</h3><p id="importance-method">חשיבות מבוססת משקלים, מחושבת ממשקלי הרשת המאומנת עצמה.</p><div id="importance-bars"></div></div>
-</div>
-<div class="architecture"><h3>ארכיטקטורת רשת הנוירונים</h3><div class="layer"><b>קלט</b><span id="stat-features">—</span> מאפיינים</div><div class="layer"><b>נסתרת</b><span id="stat-hidden-1">—</span> נוירונים · <span class="stat-activation">ReLU</span></div><div class="layer"><b>נסתרת</b><span id="stat-hidden-2">—</span> נוירונים · <span class="stat-activation">ReLU</span></div><div class="layer"><b>פלט</b>מחיר חזוי אחד</div><p>המחיר המוצג הוא ממוצע של <span id="stat-networks">מספר</span> רשתות בצורה זו, שכל אחת מהן התחילה ממשקלים אקראיים שונים. כל רשת מנבאת את הלוגריתם של המחיר, ולכן הטעויות נמדדות באחוזים ולא בשקלים.</p><p>מדדי האימות הצולב (5 חלוקות) מגיעים מתהליך האימון של הפרויקט. מודל הדפדפן הסופי מאומן מחדש על כל מאגר הנתונים לאחר בחירת המודל.</p></div></div><div class="disclaimer">ההערכות אינן שמאות מקצועית. המודל ומאגר הנתונים אינם מכירים היסטוריית תאונות, טיפולים, מצב קוסמטי, מניעי המוכר, מיקום או שינויי שוק עתידיים.</div></div></section>
-</main><footer><div class="container"><strong>Auto-Price</strong><span>אתר סטטי · צד לקוח · שוק הרכב יד שנייה בישראל</span><span>הערכות בלבד — לא התחייבות לשווי.</span></div></footer>
-<script src="assets/js/i18n.js"></script><script src="assets/js/model.js"></script><script src="assets/js/chart.js"></script><script type="module" src="assets/js/main.js"></script>
-</body></html>
+  <head>
+    <!-- Basic page settings -->
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Auto Price – מחשבון מחירי רכב יד שנייה בישראל</title>
+    <!-- Text and icon that Google and social networks show for the site (SEO) -->
+    <meta name="description" content="הערכת שווי חינמית לרכב יד שנייה בישראל. חשבו את שווי השוק של הרכב, קבלו ציון עסקה וראו מודעות דומות — הכול בדפדפן, בעזרת רשת נוירונים מאומנת.">
+    <link rel="icon" type="image/png" sizes="192x192" href="assets/images/icon.png">
+    <link rel="apple-touch-icon" href="assets/images/icon.png">
+    <link rel="canonical" href="https://beericohen.github.io/Auto-Price/">
+    <meta property="og:type" content="website">
+    <meta property="og:locale" content="he_IL">
+    <meta property="og:site_name" content="Auto Price">
+    <meta property="og:title" content="Auto Price – מחשבון מחירי רכב יד שנייה בישראל">
+    <meta property="og:description" content="הערכת שווי לרכב יד שנייה בשוק הישראלי, ישירות בדפדפן, באמצעות רשת נוירונים מאומנת.">
+    <meta property="og:url" content="https://beericohen.github.io/Auto-Price/">
+    <meta property="og:image" content="https://beericohen.github.io/Auto-Price/assets/images/icon.png">
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:title" content="Auto Price – מחשבון מחירי רכב יד שנייה בישראל">
+    <meta name="twitter:description" content="חשבו את שווי השוק של רכב יד שנייה בישראל, כולו בדפדפן.">
+    <meta name="twitter:image" content="https://beericohen.github.io/Auto-Price/assets/images/icon.png">
+    <!-- Structured data: tells search engines the name and address of the site -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebSite",
+      "name": "Auto Price",
+      "alternateName": ["Auto-Price"],
+      "url": "https://beericohen.github.io/Auto-Price/"
+    }
+    </script>
+    <!-- Fonts and styling -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="assets/css/style.css">
+    <!-- Applies the saved dark / light theme BEFORE the page is drawn, so there is no flash of the wrong colours -->
+    <script>(function(){try{var t=localStorage.getItem("autoprice-theme");if(!t){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";}document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+  </head>
+  <body>
+    <!-- ===== Top navigation ===== -->
+    <nav class="site-nav">
+      <a class="brand" href="#top"><span class="brand-mark">◉</span> Auto Price</a>
+      <div class="nav-links"><a href="#valuation">הערכת שווי</a><a href="#market">שוק</a><a href="#about">המודל</a></div>
+      <button type="button" class="theme-toggle" id="theme-toggle" aria-label="מעבר בין מצב כהה למצב בהיר" title="החלפת ערכת נושא"><span class="theme-icon icon-sun" aria-hidden="true">☀</span><span class="theme-icon icon-moon" aria-hidden="true">☾</span></button>
+    </nav>
+    <main id="top">
+      <!-- ===== Hero: title and the "start" button ===== -->
+      <section class="hero">
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <div class="eyebrow">שוק הרכב יד שנייה בישראל</div>
+            <h1>שווי הרכב,<br><em>בלי ניחושים.</em></h1>
+            <p>העריכו את שווי השוק של רכב יד שנייה בעזרת רשת הנוירונים המאומנת של Auto-Price — כולו בתוך הדפדפן שלכם.</p>
+            <div class="hero-actions"><button class="btn btn-primary" id="cta-start">העריכו את הרכב שלי <span>←</span></button><span class="hero-note">חינם · בלי הרשמה · בלי שרת</span></div>
+          </div>
+          <div class="hero-visual">
+            <div class="visual-grid"></div>
+            <div class="visual-orbit orbit-a"></div>
+            <div class="visual-orbit orbit-b"></div>
+            <div class="visual-tag">הערכה<br>חיה</div>
+          </div>
+        </div>
+      </section>
+      <!-- ===== 1. Valuation: the 3-step form (left) and the result (right) ===== -->
+      <section class="section" id="valuation">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <div class="eyebrow">01 / הערכת שווי</div>
+              <h2>ספרו לנו על הרכב.</h2>
+            </div>
+            <p>אותם נתונים שבהם משתמש המודל בדפדפן. שנו אותם והמודל יחשב מחדש מיד.</p>
+          </div>
+          <div class="mode-toggle" role="group" aria-label="מצב הערכה"><button type="button" class="active" data-mode="buy">קנייה <span>האם זה שווה את המחיר?</span></button><button type="button" data-mode="sell">מכירה <span>כמה כדאי לבקש?</span></button></div>
+          <div class="calc-layout">
+            <form class="calc-panel" id="valuation-form" novalidate>
+              <div class="step-header">
+                <div class="step-dots" role="tablist" aria-label="שלבי טופס ההערכה">
+                  <div class="step-dot active" data-dot="1" role="tab" tabindex="0" aria-selected="true"><span class="step-dot-num">1</span><span class="step-dot-name">רכב</span></div>
+                  <div class="step-dot" data-dot="2" role="tab" tabindex="0" aria-selected="false"><span class="step-dot-num">2</span><span class="step-dot-name">מצב</span></div>
+                  <div class="step-dot" data-dot="3" role="tab" tabindex="0" aria-selected="false"><span class="step-dot-num">3</span><span class="step-dot-name">מנוע</span></div>
+                </div>
+                <div class="step-bar"><i id="step-bar-fill"></i></div>
+              </div>
+              <div class="form-steps" id="form-steps">
+                <div class="form-step is-active" data-step="1">
+                  <div class="field-group">
+                    <div class="field-group-label">הרכב</div>
+                    <div class="field-row three">
+                      <div class="field"><label for="f-manufacturer">יצרן</label><select id="f-manufacturer" required></select></div>
+                      <div class="field"><label for="f-model">דגם</label><select id="f-model" required></select></div>
+                      <div class="field"><label for="f-submodel">רמת גימור / תת־דגם</label><select id="f-submodel" required></select></div>
+                    </div>
+                    <div class="field-row three spaced">
+                      <div class="field"><label for="f-fuel">דלק</label><select id="f-fuel"></select></div>
+                      <div class="field"><label for="f-transmission">תיבת הילוכים</label><select id="f-transmission"></select></div>
+                      <div class="field"><label for="f-drive">סוג הנעה</label><select id="f-drive"></select></div>
+                    </div>
+                  </div>
+                  <div class="step-nav"><span></span><button type="button" class="btn btn-primary step-next" data-goto="2">הבא: מצב <span>←</span></button></div>
+                </div>
+                <div class="form-step" data-step="2">
+                  <div class="field-group no-border">
+                    <div class="field-group-label">מצב ושימוש</div>
+                    <div class="field-row three">
+                      <div class="field"><label for="f-year">שנה <output data-out-for="f-year">2020</output></label><input type="range" id="f-year" min="2015" max="2026" value="2020"></div>
+                      <div class="field"><label for="f-hand">יד <output data-out-for="f-hand">יד 1</output></label><input type="range" id="f-hand" min="0" max="4" value="1"></div>
+                      <div class="field"><label for="f-mileage">קילומטראז' <output data-out-for="f-mileage">80,000 ק״מ</output></label><input type="range" id="f-mileage" min="0" max="390000" step="1000" value="80000"></div>
+                    </div>
+                  </div>
+                  <div class="step-nav"><button type="button" class="btn btn-ghost step-back" data-goto="1"><span>→</span> חזרה</button><button type="button" class="btn btn-primary step-next" data-goto="3">הבא: מנוע <span>←</span></button></div>
+                </div>
+                <div class="form-step" data-step="3">
+                  <div class="field-group no-border">
+                    <div class="field-group-label">מנוע</div>
+                    <div class="field-row two">
+                      <div class="field"><label for="f-engine">נפח מנוע <output data-out-for="f-engine">1.6 ליטר</output></label><input type="range" id="f-engine" min="0" max="3.6" step="0.1" value="1.6"></div>
+                      <div class="field"><label for="f-horsepower">כוח סוס <output data-out-for="f-horsepower">120 כ״ס</output></label><input type="range" id="f-horsepower" min="65" max="374" value="120"></div>
+                    </div>
+                  </div>
+                  <div class="asking-wrap">
+                    <label for="f-asking">מחיר מבוקש <span>אופציונלי — מפעיל את ציון העסקה</span></label>
+                    <div class="asking-input"><span>₪</span><input id="f-asking" type="number" min="0" step="500" placeholder="למשל 82,000"><span>מבוקש על ידי המוכר</span></div>
+                  </div>
+                  <div class="step-nav"><button type="button" class="btn btn-ghost step-back" data-goto="2"><span>→</span> חזרה</button><button type="submit" class="btn btn-primary calc-submit"><span id="submit-label">חישוב שווי שוק</span> <span>←</span></button></div>
+                </div>
+              </div>
+              <div id="load-status" class="error-state" role="status"></div>
+            </form>
+            <aside class="result-panel" aria-live="polite">
+              <div class="result-top"><span class="result-label">שווי שוק משוער</span><span class="live-dot">המודל מוכן</span></div>
+              <div class="price-wrap"><span>₪</span><strong id="price-value">—</strong></div>
+              <div class="range-label">טווח שוק משוער</div>
+              <div class="price-range"><strong id="range-low">—</strong><span>—</span><strong id="range-high">—</strong></div>
+              <p class="range-note">זהו טווח משוער — לא טווח חיזוי סטטיסטי ולא התחייבות.</p>
+              <div class="deal-card" id="deal-card" hidden>
+                <div>
+                  <div class="mini-label">ציון עסקה</div>
+                  <strong id="deal-score">—</strong><span id="deal-label">—</span>
+                </div>
+                <div class="deal-bar"><i id="deal-fill"></i></div>
+                <p id="deal-explain"></p>
+              </div>
+              <div class="coverage" id="coverage">
+                <div class="coverage-head"><span>מהימנות החיזוי</span><strong id="coverage-level">—</strong></div>
+                <div class="coverage-track"><i id="coverage-fill"></i></div>
+                <p id="coverage-text">מבוסס על מידת הייצוג של הרכב שנבחר במאגר הנתונים.</p>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </section>
+      <!-- ===== 2. Market position: where the car stands among the listings, and the scatter chart ===== -->
+      <section class="section market-section" id="market">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <div class="eyebrow">02 / מיקום בשוק</div>
+              <h2>איפה הרכב שלכם עומד?</h2>
+            </div>
+            <p id="market-summary">כל נקודה היא מודעה אמיתית מתוך מאגר הנתונים.</p>
+          </div>
+          <div class="position-card">
+            <div class="position-copy">
+              <div class="big-percent"><span id="percentile">—</span><small>%</small></div>
+              <h3 id="position-title">חשבו הערכת שווי</h3>
+              <p id="position-text">מיקום הרכב שלכם בשוק יופיע כאן.</p>
+              <div class="position-line">
+                <span>0%</span>
+                <div><i id="position-marker"></i></div>
+                <span>100%</span>
+              </div>
+              <div class="position-caption"><span>מחיר נמוך</span><strong id="position-scope">שוק</strong><span>מחיר גבוה</span></div>
+            </div>
+            <div class="chart-panel">
+              <div class="chart-toolbar">
+                <div class="axis-toggle" role="group" aria-label="ציר הגרף"><button type="button" class="active" data-axis="mileage">מחיר × קילומטראז'</button><button type="button" data-axis="year">מחיר × שנה</button></div>
+                <div class="legend"><span><i></i> שוק</span><span><i class="you-dot"></i> הרכב שלך</span></div>
+              </div>
+              <svg id="scatter-svg" role="img" aria-label="תרשים פיזור של מחירי רכב יד שנייה"></svg>
+            </div>
+          </div>
+        </div>
+      </section>
+      <!-- ===== 3. Similar cars: the nearest real listings ===== -->
+      <section class="section" id="similar">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <div class="eyebrow">03 / רכבים דומים</div>
+              <h2>רכבים דומים.</h2>
+            </div>
+            <p>המודעות האמיתיות הקרובות ביותר במאגר, מדורגות לפי מאפייני הרכב.</p>
+          </div>
+          <div class="similar-grid" id="similar-grid">
+            <div class="empty-card">הריצו הערכה כדי למצוא רכבים דומים.</div>
+          </div>
+        </div>
+      </section>
+      <!-- ===== "Why this price?" receipt and the what-if simulator ===== -->
+      <section class="section insight-section">
+        <div class="container">
+          <div class="insight-grid">
+            <div class="insight-card" id="receipt-card">
+              <div class="eyebrow">למה המחיר הזה?</div>
+              <h2>מה עומד מאחורי המספר.</h2>
+              <p>כל שורה כאן מגיעה מהרצה מחדש של הרשת בפועל, כאשר גורם אחד מוחלף בערך טיפוסי לדגם — הפרש חיזוי אמיתי, לא פירוק מומצא.</p>
+              <div class="receipt-empty" id="receipt-empty">הריצו הערכה כדי ליצור את הקבלה.</div>
+              <div class="receipt" id="receipt" hidden>
+                <div class="receipt-head"><span id="receipt-car">—</span><span id="receipt-date"></span></div>
+                <div class="receipt-row receipt-base"><span>הערכת בסיס <small id="receipt-base-note"></small></span><span id="receipt-base-value">—</span></div>
+                <div class="receipt-items" id="receipt-items"></div>
+                <div class="receipt-divider"></div>
+                <div class="receipt-row receipt-total"><span>סה״כ משוער</span><span id="receipt-total">—</span></div>
+                <p class="receipt-note" id="receipt-note"></p>
+              </div>
+            </div>
+            <div class="whatif-card">
+              <div class="eyebrow">סימולטור "מה אם"</div>
+              <h2>שנו את הרכב. הריצו את המודל מחדש.</h2>
+              <p>שנו שנה, יד או קילומטראז' — כל שינוי מריץ מחדש את רשת הנוירונים בפועל.</p>
+              <div class="whatif-sliders">
+                <div class="field"><label for="whatif-year">שנה <output id="whatif-year-value">2020</output></label><input type="range" id="whatif-year" min="2015" max="2026" value="2020"></div>
+                <div class="field"><label for="whatif-hand">יד <output id="whatif-hand-value">יד 1</output></label><input type="range" id="whatif-hand" min="0" max="4" value="1"></div>
+                <div class="field"><label for="whatif-mileage">קילומטראז' <output id="whatif-mileage-value">80,000 ק״מ</output></label><input type="range" id="whatif-mileage" min="0" max="390000" step="1000" value="80000"></div>
+              </div>
+              <div class="whatif-values">
+                <div><small>נוכחי</small><strong id="whatif-current">—</strong></div>
+                <div class="arrow">←</div>
+                <div><small>תרחיש</small><strong id="whatif-new">—</strong></div>
+              </div>
+              <p class="scenario-note" id="whatif-delta">הריצו קודם הערכה, ואז נסו תרחישים שונים.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+      <!-- ===== 4. The dataset at a glance (numbers are filled in by main.js) ===== -->
+      <section class="section dashboard" id="dashboard">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <div class="eyebrow">04 / השוק הישראלי</div>
+              <h2>מאגר הנתונים במבט מהיר.</h2>
+            </div>
+            <p>נתונים סטטיסטיים שחושבו ישירות מהרשומות המצורפות לאתר.</p>
+          </div>
+          <div class="stat-grid">
+            <div><strong id="dash-vehicles">—</strong><span>מודעות</span></div>
+            <div><strong id="dash-makers">—</strong><span>יצרנים</span></div>
+            <div><strong id="dash-models">—</strong><span>דגמים</span></div>
+            <div><strong id="dash-median">—</strong><span>מחיר חציוני</span></div>
+            <div><strong id="dash-average">—</strong><span>מחיר ממוצע</span></div>
+            <div><strong id="dash-mileage">—</strong><span>קילומטראז' ממוצע</span></div>
+          </div>
+          <div class="dashboard-grid">
+            <div class="data-card">
+              <h3>היצרנים הנפוצים ביותר</h3>
+              <div id="maker-bars"></div>
+            </div>
+            <div class="data-card">
+              <h3>מודעות לפי שנה</h3>
+              <div id="year-bars"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <!-- ===== 5. About the model: scores, feature importance, architecture ===== -->
+      <section class="section about-section" id="about">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <div class="eyebrow">05 / המודל</div>
+              <h2>שקיפות מעצם התכנון.</h2>
+            </div>
+            <p>אלה נתוני המודל האמיתיים מהפרויקט — בלי הגזמה בטענות הדיוק.</p>
+          </div>
+          <div class="model-grid">
+            <div class="model-col">
+              <div class="model-card">
+                <div class="model-stat"><strong id="stat-r2">—</strong><span>R² באימות צולב (5 חלוקות)</span></div>
+                <div class="model-stat"><strong id="stat-mae">—</strong><span>MAE באימות צולב (5 חלוקות)</span></div>
+                <div class="model-stat"><strong id="stat-rmse">—</strong><span>RMSE באימות צולב (5 חלוקות)</span></div>
+                <div class="model-stat"><strong id="stat-rows">—</strong><span>מודעות אימון</span></div>
+                <div class="model-stat"><strong id="stat-trained">—</strong><span>תאריך אימון</span></div>
+              </div>
+              <div class="importance-card">
+                <h3>חשיבות המאפיינים</h3>
+                <p id="importance-method">חשיבות מבוססת משקלים, מחושבת ממשקלי הרשת המאומנת עצמה.</p>
+                <div id="importance-bars"></div>
+              </div>
+            </div>
+            <div class="architecture">
+              <h3>ארכיטקטורת רשת הנוירונים</h3>
+              <div class="layer"><b>קלט</b><span id="stat-features">—</span> מאפיינים</div>
+              <div class="layer"><b>נסתרת</b><span id="stat-hidden-1">—</span> נוירונים · <span class="stat-activation">ReLU</span></div>
+              <div class="layer"><b>נסתרת</b><span id="stat-hidden-2">—</span> נוירונים · <span class="stat-activation">ReLU</span></div>
+              <div class="layer"><b>פלט</b>מחיר חזוי אחד</div>
+              <p>המחיר המוצג הוא ממוצע של <span id="stat-networks">מספר</span> רשתות בצורה זו, שכל אחת מהן התחילה ממשקלים אקראיים שונים. כל רשת מנבאת את הלוגריתם של המחיר, ולכן הטעויות נמדדות באחוזים ולא בשקלים.</p>
+              <p>מדדי האימות הצולב (5 חלוקות) מגיעים מתהליך האימון של הפרויקט. מודל הדפדפן הסופי מאומן מחדש על כל מאגר הנתונים לאחר בחירת המודל.</p>
+            </div>
+          </div>
+          <div class="disclaimer">ההערכות אינן שמאות מקצועית. המודל ומאגר הנתונים אינם מכירים היסטוריית תאונות, טיפולים, מצב קוסמטי, מניעי המוכר, מיקום או שינויי שוק עתידיים.</div>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <div class="container"><strong>Auto-Price</strong><span>אתר סטטי · צד לקוח · שוק הרכב יד שנייה בישראל</span><span>הערכות בלבד — לא התחייבות לשווי.</span></div>
+    </footer>
+    <!-- Scripts, in this order: Hebrew texts -> neural network -> chart -> page logic.
+         main.js is a module, so it runs after the page is parsed and after the others have loaded. -->
+    <script src="assets/js/i18n.js"></script>
+    <script src="assets/js/model.js"></script>
+    <script src="assets/js/chart.js"></script>
+    <script type="module" src="assets/js/main.js"></script>
+  </body>
+</html>

@@ -1,24 +1,37 @@
-import re
+"""Collects used-car listings from autoboom.co.il into data/autoboom_raw.csv.
+
+NOTE: this scraper no longer works because the website blocks it. It is kept to document how the dataset was
+collected. Running it would OVERWRITE data/autoboom_raw.csv, so do not run it unless you really want to
+replace the data. It needs two extra packages that the rest of the project does not:
+    pip install selenium beautifulsoup4
+
+How it works: for every manufacturer it opens the listing pages in a headless Chrome, collects the link of
+every ad, opens each ad and reads the price, year, mileage and the specification table from the page.
+"""
 import os
+import re
 import time
-import pandas as pd
-from bs4 import BeautifulSoup
-from selenium import webdriver
-from selenium.webdriver.common.by import By
-from selenium.webdriver.chrome.options import Options
-from selenium.webdriver.support.ui import WebDriverWait
-from selenium.webdriver.support import expected_conditions as EC
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from threading import Lock
 
-from path import *
+import pandas as pd
+from bs4 import BeautifulSoup
+from selenium import webdriver
+from selenium.webdriver.chrome.options import Options
+from selenium.webdriver.common.by import By
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.support.ui import WebDriverWait
 
-MANUFACTURERS = ['kia', 'toyota', 'hyundai', 'skoda', 'mazda', 'nissan', 'chevrolet', 'honda', 'mitsubishi', 'peugeot', 'suzuki', 'audi', 'ford', 'subaru']
+from config import DATA_DIR, RAW_CSV
+
+MANUFACTURERS = ['kia', 'toyota', 'hyundai', 'skoda', 'mazda', 'nissan', 'chevrolet', 'honda',
+                 'mitsubishi', 'peugeot', 'suzuki', 'audi', 'ford', 'subaru']
 PAGES_PER_MANUFACTURER = 30
-NUM_THREADS = 3  # number of parallel browsers
+NUM_THREADS = 3  # number of browsers that run in parallel (one manufacturer each)
 
-# lock for thread-safe printing
+# Several threads print at the same time, so printing is protected by a lock to keep the lines from mixing
 print_lock = Lock()
+
 
 def safe_print(*args):
     with print_lock:
@@ -26,6 +39,7 @@ def safe_print(*args):
 
 
 def create_driver():
+    """A headless Chrome that looks like a normal desktop browser."""
     options = Options()
     options.add_argument('--headless')
     options.add_argument('--no-sandbox')
@@ -35,158 +49,145 @@ def create_driver():
 
 
 def get_param(soup, label_text):
-    params = soup.select('.offer_param')
-    for param in params:
+    """Read one row of the specification table, e.g. get_param(soup, 'Transmission') -> 'Automatic'."""
+    for param in soup.select('.offer_param'):
         label = param.select_one('.offer_param__label')
         value = param.select_one('.offer_param__value')
         if label and value and label_text.lower() in label.get_text().lower():
-            result = value.get_text(strip=True)
-            return result if result else None
+            return value.get_text(strip=True) or None
     return None
 
 
+def text_next_to_icon(soup, icon_class, **get_text_options):
+    """The text that sits in the same box as an icon (the page shows mileage, year and owners as icon + text)."""
+    icon = soup.select_one(icon_class)
+    box = icon.find_parent('div') if icon else None
+    return box.get_text(**get_text_options) if box else None
+
+
+def first_number(pattern, text):
+    """The first match of a regex with one group, as an int (None if there is no match)."""
+    match = re.search(pattern, text) if text else None
+    return int(re.sub(r'[^\d]', '', match.group(1))) if match else None
+
+
+def parse_engine(engine_text):
+    """'1.4 l / 100 hp / Gasoline' -> (1.4, 100, 'Gasoline'). Missing parts are None."""
+    if not engine_text:
+        return None, None, None
+    liters = re.search(r'(\d+\.\d+)', engine_text)
+    horsepower = re.search(r'(\d+)\s*hp', engine_text)
+    fuel = re.search(r'hp\s*/\s*(\w+)', engine_text)
+    return (float(liters.group(1)) if liters else None,
+            int(horsepower.group(1)) if horsepower else None,
+            fuel.group(1) if fuel else None)
+
+
 def get_ad_links(driver, manufacturer, page):
-    url = f'https://autoboom.co.il/en/used/cars/{manufacturer}?year_from=2015&page={page}'
-    driver.get(url)
+    """The links of all ads on one listing page (an empty list if the page has no ads)."""
+    driver.get(f'https://autoboom.co.il/en/used/cars/{manufacturer}?year_from=2015&page={page}')
     try:
         WebDriverWait(driver, 10).until(
             EC.presence_of_element_located((By.CSS_SELECTOR, '.offer_card__visible'))
         )
-    except:
+    except Exception:  # no ads appeared in 10 seconds: probably we are past the last page
         return []
     soup = BeautifulSoup(driver.page_source, 'html.parser')
-    links = soup.select('.offer_card__visible')
-    return ['https://autoboom.co.il' + l.get('href', '') for l in links if l.get('href')]
+    cards = soup.select('.offer_card__visible')
+    return ['https://autoboom.co.il' + card.get('href', '') for card in cards if card.get('href')]
 
 
 def scrape_ad(driver, url):
+    """Open one ad and return its details as a dict (None if anything goes wrong)."""
     try:
         driver.get(url)
         WebDriverWait(driver, 10).until(
             EC.presence_of_element_located((By.CSS_SELECTOR, '.offer_info__price'))
         )
 
-        # grab price, year, hand, mileage BEFORE clicking the button
-        soup_before = BeautifulSoup(driver.page_source, 'html.parser')
+        # Price, mileage, year and owners are visible right away, so read them BEFORE clicking the button
+        soup = BeautifulSoup(driver.page_source, 'html.parser')
 
-        # price
-        price_el = soup_before.select_one('.offer_info__price span')
-        price = int(re.sub(r'[^\d]', '', price_el.get_text())) if price_el else None
+        price_element = soup.select_one('.offer_info__price span')
+        price = int(re.sub(r'[^\d]', '', price_element.get_text())) if price_element else None
 
-        # mileage
-        mileage = None
-        speed_icon = soup_before.select_one('.u_icon-speed_indicator')
-        if speed_icon:
-            param_div = speed_icon.find_parent('div')
-            if param_div:
-                km_match = re.search(r'([\d\xa0\s]+)km', param_div.get_text(strip=True))
-                if km_match:
-                    mileage = int(re.sub(r'[^\d]', '', km_match.group(1)))
+        mileage = first_number(r'([\d\xa0\s]+)km', text_next_to_icon(soup, '.u_icon-speed_indicator', strip=True))
+        year = first_number(r'(\d{4})', text_next_to_icon(soup, '.u_icon-calendar'))
+        hand = first_number(r'(\d+)', text_next_to_icon(soup, '.u_icon-hand'))
 
-        # year
-        year = None
-        year_el = soup_before.select_one('.u_icon-calendar')
-        if year_el:
-            year_div = year_el.find_parent('div')
-            if year_div:
-                year_match = re.search(r'(\d{4})', year_div.get_text())
-                year = int(year_match.group(1)) if year_match else None
-
-        # hand
-        hand = None
-        hand_el = soup_before.select_one('.u_icon-hand')
-        if hand_el:
-            hand_div = hand_el.find_parent('div')
-            if hand_div:
-                hand_match = re.search(r'(\d+)', hand_div.get_text())
-                hand = int(hand_match.group(1)) if hand_match else None
-
-        # click "Show all data" button
+        # The rest of the specification is hidden until "Show all data" is clicked
         try:
-            btn = WebDriverWait(driver, 10).until(
+            button = WebDriverWait(driver, 10).until(
                 EC.element_to_be_clickable((By.CSS_SELECTOR, '.base_block__show_all'))
             )
-            btn.click()
+            button.click()
             time.sleep(1)
-        except:
+        except Exception:  # the button is missing on some ads, the table is then already fully shown
             pass
+        soup = BeautifulSoup(driver.page_source, 'html.parser')
 
-        soup_after = BeautifulSoup(driver.page_source, 'html.parser')
+        # Manufacturer and model are written in the URL: .../<manufacturer>/<model>/<ad id>
+        url_parts = url.strip('/').split('/')
+        manufacturer = url_parts[-3].replace('-', ' ').title()
+        model = url_parts[-2].replace('-', ' ').title()
 
-        # make and model from URL
-        parts = url.strip('/').split('/')
-        manufacturer = parts[-3].replace('-', ' ').title()
-        model = parts[-2].replace('-', ' ').title()
-
-        # engine liters, horsepower, fuel from engine param e.g. "1.4 l / 100 hp / Gasoline"
-        engine_str = get_param(soup_after, 'Engine')
-        engine_liters, horsepower, fuel = None, None, None
-        if engine_str:
-            engine_match = re.search(r'(\d+\.\d+)', engine_str)
-            hp_match     = re.search(r'(\d+)\s*hp', engine_str)
-            fuel_match   = re.search(r'hp\s*/\s*(\w+)', engine_str)
-            engine_liters = float(engine_match.group(1)) if engine_match else None
-            horsepower    = int(hp_match.group(1))       if hp_match     else None
-            fuel          = fuel_match.group(1)           if fuel_match   else None
+        engine_liters, horsepower, fuel = parse_engine(get_param(soup, 'Engine'))
 
         return {
-            'manufacturer' : manufacturer,
-            'model'        : model,
-            'submodel'     : get_param(soup_after, 'Trim version'),
-            'year'         : year,
-            'hand'         : hand,
-            'mileage'      : mileage,
+            'manufacturer': manufacturer,
+            'model': model,
+            'submodel': get_param(soup, 'Trim version'),
+            'year': year,
+            'hand': hand,
+            'mileage': mileage,
             'engine_liters': engine_liters,
-            'horsepower'   : horsepower,
-            'fuel'         : fuel,
-            'transmission' : get_param(soup_after, 'Transmission'),
-            'drive_type'   : get_param(soup_after, 'Type of drive'),
-            'body_color'   : get_param(soup_after, 'Body color'),
-            'price'        : price,
+            'horsepower': horsepower,
+            'fuel': fuel,
+            'transmission': get_param(soup, 'Transmission'),
+            'drive_type': get_param(soup, 'Type of drive'),
+            'body_color': get_param(soup, 'Body color'),
+            'price': price,
         }
 
-    except Exception as e:
-        safe_print(f'error scraping {url}: {e}')
+    except Exception as error:  # one bad ad must not stop the whole run
+        safe_print(f'error scraping {url}: {error}')
         return None
 
 
 def scrape_manufacturer(manufacturer):
-    # each thread gets its own driver
+    """Scrape all pages of one manufacturer with its own browser. Also saves <manufacturer>_data.csv."""
     driver = create_driver()
     results = []
+    tag = manufacturer.upper()
 
     try:
         for page in range(1, PAGES_PER_MANUFACTURER + 1):
-            safe_print(f'[{manufacturer.upper()}] page {page}/{PAGES_PER_MANUFACTURER}...')
+            safe_print(f'[{tag}] page {page}/{PAGES_PER_MANUFACTURER}...')
 
             ad_links = get_ad_links(driver, manufacturer, page)
-            safe_print(f'[{manufacturer.upper()}] found {len(ad_links)} ads on page {page}')
+            safe_print(f'[{tag}] found {len(ad_links)} ads on page {page}')
 
             for ad_url in ad_links:
-                result = scrape_ad(driver, ad_url)
-                if result:
-                    results.append(result)
-                time.sleep(0.5)
+                ad = scrape_ad(driver, ad_url)
+                if ad:
+                    results.append(ad)
+                time.sleep(0.5)  # be polite to the server
 
-            safe_print(f'[{manufacturer.upper()}] so far {len(results)} ads total')
+            safe_print(f'[{tag}] so far {len(results)} ads total')
             time.sleep(1)
-
     finally:
-        driver.quit()
+        driver.quit()  # always close the browser, even after an error
 
-    # save csv per manufacturer
-    df = pd.DataFrame(results)
-    out_path = os.path.join(DATA_DIR, f'{manufacturer}_data.csv')
-    df.to_csv(out_path, index=False)
-    safe_print(f'[{manufacturer.upper()}] saved {len(results)} ads -> {manufacturer}_data.csv')
-
+    pd.DataFrame(results).to_csv(os.path.join(DATA_DIR, f'{manufacturer}_data.csv'), index=False)
+    safe_print(f'[{tag}] saved {len(results)} ads -> {manufacturer}_data.csv')
     return results
 
 
 def scrape_all():
     all_results = []
 
-    # run NUM_THREADS manufacturers in parallel
+    # Run NUM_THREADS manufacturers in parallel. A thread is a good fit here because
+    # most of the time is spent waiting for web pages, not computing.
     with ThreadPoolExecutor(max_workers=NUM_THREADS) as executor:
         futures = {executor.submit(scrape_manufacturer, m): m for m in MANUFACTURERS}
 
@@ -196,16 +197,15 @@ def scrape_all():
                 results = future.result()
                 all_results.extend(results)
                 safe_print(f'\n[DONE] {manufacturer.upper()} finished with {len(results)} ads')
-            except Exception as e:
-                safe_print(f'\n[ERROR] {manufacturer.upper()} failed: {e}')
+            except Exception as error:
+                safe_print(f'\n[ERROR] {manufacturer.upper()} failed: {error}')
 
-    # combine all data
-    df_all = pd.DataFrame(all_results)
-    out = os.path.join(DATA_DIR, 'autoboom_raw.csv')
-    df_all.to_csv(out, index=False)
-    safe_print(f'\nin total: {len(df_all)} ads saved in autoboom_raw.csv')
-    return df_all
+    # Combine all manufacturers into the one file that the rest of the pipeline reads
+    df = pd.DataFrame(all_results)
+    df.to_csv(RAW_CSV, index=False)
+    safe_print(f'\nin total: {len(df)} ads saved in autoboom_raw.csv')
+    return df
 
 
-df = scrape_all()
-print(df.head())
+if __name__ == '__main__':
+    print(scrape_all().head())

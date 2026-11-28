@@ -1,333 +1,296 @@
 /**
  * Runs the trained neural networks (exported from scikit-learn) inside the browser.
- * Loads assets/data/model.json (weights) and assets/data/dataset.json (listings),
- * then exposes one global object: window.CarModel.
+ *
+ * It loads two files that src/export_model.py creates:
+ *   assets/data/model.json    - weights of every network, scaling values, column order, validation scores
+ *   assets/data/dataset.json  - the real listings, dropdown options and summary statistics
+ * and exposes one global object, window.CarModel, that main.js uses.
+ *
+ * The prediction here must give the same price as model.predict() in Python, so every step below mirrors
+ * the training code (see src/model.py and src/preprocess.py).
  */
 (function () {
   const DATA_DIR = "assets/data/";
 
-  // Linear scaling function matching scikit-learn's MinMaxScaler
-  const linScale = (v, min, max) => max === min ? 0 : (v - min) / (max - min);
-  
-  // Activation functions used between the layers (the training script chooses which one;
-  // the choice is stored in model.json as architecture.activation)
+  // ---------- Neural network math ----------
+
+  // The activation functions scikit-learn can use between layers. model.json says which one was trained.
   const ACTIVATIONS = {
-    relu: v => v < 0 ? 0 : v,
-    tanh: v => Math.tanh(v),
-    logistic: v => 1 / (1 + Math.exp(-v)),
-    identity: v => v
+    relu: (v) => (v < 0 ? 0 : v),
+    tanh: (v) => Math.tanh(v),
+    logistic: (v) => 1 / (1 + Math.exp(-v)),
+    identity: (v) => v,
   };
-  function activate(vec, name) {
-    const fn = ACTIVATIONS[name];
-    if (!fn) throw new Error("Unsupported activation: " + name);
-    for (let i = 0; i < vec.length; i++) {
-        vec[i] = fn(vec[i]);
+
+  // Same as scikit-learn's MinMaxScaler: maps [min, max] to [0, 1]
+  function minMaxScale(value, min, max) {
+    return max === min ? 0 : (value - min) / (max - min);
+  }
+
+  // One fully connected layer: output[j] = bias[j] + sum over i of input[i] * weights[i][j]
+  function denseLayer(input, weights, biases) {
+    return biases.map((bias, j) => {
+      let sum = bias;
+      for (let i = 0; i < input.length; i++) {
+        sum += input[i] * weights[i][j];
+      }
+      return sum;
+    });
+  }
+
+  // Forward pass of ONE network: dense layer + activation for every hidden layer, a plain dense layer at the end
+  function runNetwork(x, network, activationName) {
+    const activation = ACTIVATIONS[activationName];
+    if (!activation) throw new Error("Unsupported activation: " + activationName);
+
+    let values = x;
+    const lastLayer = network.weights.length - 1;
+    for (let layer = 0; layer <= lastLayer; layer++) {
+      values = denseLayer(values, network.weights[layer], network.biases[layer]);
+      if (layer < lastLayer) values = values.map(activation);
     }
-    return vec;
+    return values[0]; // the output layer has a single neuron
   }
-  
-  // Dense (fully connected) layer math implementation
-  function dense(x, W, b) { 
-    const out = new Array(b.length).fill(0); 
-    for (let j = 0; j < b.length; j++) {
-        let sum = b[j]; // Start with the bias
-        for (let i = 0; i < x.length; i++) {
-            sum += x[i] * W[i][j]; // Add weight * input
-        }
-        out[j] = sum;
-    } 
-    return out; 
+
+  // ---------- Small statistics helpers ----------
+
+  // The most frequent value in a list (if two values are tied, the one counted first wins)
+  function mode(list) {
+    const counts = {};
+    for (const value of list) {
+      counts[value] = (counts[value] || 0) + 1;
+    }
+    let best = null;
+    for (const value in counts) {
+      if (best === null || counts[value] > counts[best]) best = value;
+    }
+    return best;
   }
+
+  // The median of a list of numbers
+  function median(list) {
+    const sorted = [...list].sort((a, b) => a - b);
+    if (!sorted.length) return 0;
+    const middle = Math.floor(sorted.length / 2);
+    return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+  }
+
+  // The factors shown in the "Why this price?" receipt, with the text that describes a value of each one
+  const RECEIPT_FACTORS = [
+    { key: "year", label: "שנה", format: (v) => `${v}` },
+    { key: "mileage", label: "קילומטראז'", format: (v) => `${Math.round(v).toLocaleString("en-US")} ק״מ` },
+    { key: "submodel", label: "רמת גימור / תת־דגם", format: (v) => `${v}` },
+    { key: "hand", label: "יד", format: (v) => `יד ${v}` },
+    { key: "engine_liters", label: "נפח מנוע", format: (v) => `${(+v).toFixed(1)} ליטר` },
+    { key: "horsepower", label: "כוח סוס", format: (v) => `${v} כ״ס` },
+    { key: "fuel", label: "סוג דלק", format: (v) => window.HE.fuel[v] || v },
+    { key: "transmission", label: "תיבת הילוכים", format: (v) => window.HE.transmission[v] || v },
+    { key: "drive_type", label: "סוג הנעה", format: (v) => window.HE.drive_type[v] || v },
+  ];
+
+  // The numeric fields that "how similar is this listing to the user's car" is measured on
+  const SIMILARITY_FIELDS = ["year", "mileage", "hand", "engine_liters", "horsepower"];
 
   class CarModel {
-    constructor(){ 
-        this.ready = this._load(); 
+    constructor() {
+      this.ready = this._load(); // main.js waits for this promise before it builds the page
     }
 
-    // Load the model weights and the dataset JSON files
-    async _load(){
-      const [modelRes, datasetRes] = await Promise.all([
+    async _load() {
+      const [modelResponse, datasetResponse] = await Promise.all([
         fetch(DATA_DIR + "model.json", { cache: "no-store" }),
-        fetch(DATA_DIR + "dataset.json", { cache: "no-store" })
+        fetch(DATA_DIR + "dataset.json", { cache: "no-store" }),
       ]);
-      if (!modelRes.ok || !datasetRes.ok) {
-        throw new Error(`Could not load model data (HTTP ${modelRes.status}/${datasetRes.status})`);
+      if (!modelResponse.ok || !datasetResponse.ok) {
+        throw new Error(`Could not load model data (HTTP ${modelResponse.status}/${datasetResponse.status})`);
       }
 
-      this.model = await modelRes.json();
-      this.dataset = await datasetRes.json();
-      this.options = this.dataset.options; 
-      this.records = this.dataset.records; 
-      this.stats = this.dataset.stats;
-      this.modelToManufacturer = this.dataset.model_to_manufacturer;
-      this.modelToSubmodels = this.dataset.model_to_submodels;
-      this.manufacturerToModels = this.dataset.manufacturer_to_models;
-      this.validation = this.model.validation;
-      
-      this.meta = {
-          hiddenLayers: this.model.architecture.hidden_layer_sizes,
-          networkCount: this.model.architecture.n_networks,
-          activation: this.model.architecture.activation,
-          nFeatures: this.model.feature_order.length,
-          nRows: this.stats.n_rows,
-          validation: this.validation,
-          groups: this.model.groups,
-          trainedAt: this.model.trained_at,
-          featureImportance: this.model.feature_importance,
-          featureImportanceMethod: this.model.feature_importance_method
-      };
-      
-      this.datasetStats = this._stats(); 
-      return true;
+      this.model = await modelResponse.json();
+      const dataset = await datasetResponse.json();
+      this.records = dataset.records;
+      this.options = dataset.options;
+      this.stats = dataset.stats;
+      this.modelToSubmodels = dataset.model_to_submodels;
+      this.manufacturerToModels = dataset.manufacturer_to_models;
+
+      // Position of every input column, e.g. "fuel_Diesel" -> 87, so predict() can find it without searching
+      this.featureIndex = {};
+      this.model.feature_order.forEach((name, i) => { this.featureIndex[name] = i; });
+
+      // How wide each numeric range is (used to compare listings on the same 0-1 scale)
+      this.ranges = {};
+      for (const field of SIMILARITY_FIELDS) {
+        const values = this.records.map((r) => Number(r[field]));
+        this.ranges[field] = Math.max(...values) - Math.min(...values) || 1;
+      }
     }
 
-    // Run inference (prediction): every network predicts, then the results are averaged
-    predict(inputs){
+    // ---------- Prediction ----------
+
+    // Estimate the price of a car. Every network predicts, then the outputs are averaged.
+    predict(inputs) {
       const m = this.model;
 
-      // Values the network was trained on: the form inputs plus "mileage per year",
-      // calculated exactly like in training (mileage / (reference year - year + 1))
+      // "Mileage per year" is not a form field, it is calculated the same way as in training
       const values = { ...inputs };
       const ageYears = Math.max(m.reference_year - Number(inputs.year), 0) + 1;
       values.km_per_year = Number(inputs.mileage) / ageYears;
 
-      // Scale numeric inputs
-      const ns = {};
-      m.numeric_cols.forEach((c, i) => {
-          ns[c] = linScale(Number(values[c]), m.numeric_scaler.data_min[i], m.numeric_scaler.data_max[i]);
-      });
-
-      // Build the input vector mapping categorical/one-hot variables
+      // Build the input vector: scaled numbers first, then a 1 for the chosen value of each text column
       const x = new Array(m.feature_order.length).fill(0);
-      m.feature_order.forEach((col, i) => {
-          if (m.numeric_cols.includes(col)) {
-              x[i] = ns[col];
-              return;
-          }
-          for (const g of Object.keys(m.groups)) {
-              const prefix = g + "_";
-              if (col.startsWith(prefix)) {
-                  if (inputs[g] === col.slice(prefix.length)) {
-                      x[i] = 1;
-                  }
-                  return;
-              }
-          }
+      m.numeric_cols.forEach((col, i) => {
+        const { data_min, data_max } = m.numeric_scaler;
+        x[this.featureIndex[col]] = minMaxScale(Number(values[col]), data_min[i], data_max[i]);
       });
+      for (const group of Object.keys(m.groups)) {
+        const index = this.featureIndex[`${group}_${inputs[group]}`];
+        if (index !== undefined) x[index] = 1;
+      }
 
-      // Forward pass through every network, then average their outputs
-      let sum = 0;
-      m.networks.forEach(net => {
-          let a = x;
-          for (let l = 0; l < net.weights.length; l++) {
-              a = dense(a, net.weights[l], net.biases[l]);
-              if (l < net.weights.length - 1) {
-                  a = activate(a, m.architecture.activation);
-              }
-          }
-          sum += a[0];
-      });
-      const scaledPrice = sum / m.networks.length;
+      // Average the networks' outputs
+      const outputs = m.networks.map((network) => runNetwork(x, network, m.architecture.activation));
+      const scaledPrice = outputs.reduce((sum, v) => sum + v, 0) / outputs.length;
 
       // The networks output a standardised log(price): undo the standardising, then the log
       return {
-          scaledPrice,
-          price: Math.exp(scaledPrice * m.target.std + m.target.mean)
+        scaledPrice,
+        price: Math.exp(scaledPrice * m.target.std + m.target.mean),
       };
     }
 
-    // Find similar cars based on distance metrics
-    comparableRecords(inputs, limit = 6){
-      const exact = this.records.filter(r => r.manufacturer === inputs.manufacturer && r.model === inputs.model);
-      const pool = exact.length ? exact : this.records.filter(r => r.manufacturer === inputs.manufacturer);
-      const source = pool.length ? pool : this.records;
-      
-      const keys = ["year", "mileage", "hand", "engine_liters", "horsepower"];
-      const ranges = {};
-      
-      keys.forEach(k => {
-          const v = this.records.map(r => Number(r[k]));
-          ranges[k] = Math.max(...v) - Math.min(...v) || 1;
-      });
-      
-      // Calculate a distance score for each comparable car
-      return source.map(r => {
-          let d = 0;
-          keys.forEach(k => {
-              d += Math.abs(Number(r[k]) - Number(inputs[k])) / ranges[k];
-          });
-          d /= keys.length;
-          
-          if (r.fuel !== inputs.fuel) d += 0.08;
-          if (r.transmission !== inputs.transmission) d += 0.05;
-          if (r.drive_type !== inputs.drive_type) d += 0.05;
-          if (r.submodel !== inputs.submodel) d += 0.04;
-          
-          return { ...r, _distance: d };
-      }).sort((a, b) => a._distance - b._distance).slice(0, limit);
+    // ---------- Comparing with the real listings ----------
+
+    // The listings with the same manufacturer and model
+    _sameModel(inputs) {
+      return this.records.filter((r) => r.manufacturer === inputs.manufacturer && r.model === inputs.model);
     }
 
-    // Determine how the car sits compared to market data
-    marketPosition(inputs, price){
-      const same = this.records.filter(r => r.manufacturer === inputs.manufacturer && r.model === inputs.model);
-      const pool = same.length >= 8 ? same : this.records;
-      const lowerPricedCount = pool.filter(r => r.price < price).length;
-      
+    // The `limit` listings that are most similar to the user's car.
+    // Distance = average difference of the numeric fields (each divided by its range), plus a small
+    // penalty for every text field that is different.
+    comparableRecords(inputs, limit = 6) {
+      // Prefer the same model; if there is none, the same manufacturer; if there is none, everything
+      const sameModel = this._sameModel(inputs);
+      const sameManufacturer = this.records.filter((r) => r.manufacturer === inputs.manufacturer);
+      const pool = sameModel.length ? sameModel : sameManufacturer.length ? sameManufacturer : this.records;
+
+      return pool
+        .map((r) => {
+          let distance = 0;
+          for (const field of SIMILARITY_FIELDS) {
+            distance += Math.abs(Number(r[field]) - Number(inputs[field])) / this.ranges[field];
+          }
+          distance /= SIMILARITY_FIELDS.length;
+
+          if (r.fuel !== inputs.fuel) distance += 0.08;
+          if (r.transmission !== inputs.transmission) distance += 0.05;
+          if (r.drive_type !== inputs.drive_type) distance += 0.05;
+          if (r.submodel !== inputs.submodel) distance += 0.04;
+
+          return { ...r, _distance: distance };
+        })
+        .sort((a, b) => a._distance - b._distance)
+        .slice(0, limit);
+    }
+
+    // Where the estimated price sits among the listings: the percentage of listings that are cheaper.
+    // Needs at least 8 listings of the same model to be meaningful, otherwise all listings are used.
+    marketPosition(inputs, price) {
+      const sameModel = this._sameModel(inputs);
+      const enoughData = sameModel.length >= 8;
+      const pool = enoughData ? sameModel : this.records;
+      const cheaperCount = pool.filter((r) => r.price < price).length;
+
       return {
-          percentile: Math.round((lowerPricedCount / pool.length) * 100),
-          count: pool.length,
-          scope: same.length >= 8 ? `${inputs.manufacturer} ${inputs.model}` : "כל מאגר הנתונים",
-          comparableCount: same.length
+        percentile: Math.round((cheaperCount / pool.length) * 100),
+        count: pool.length,
+        scope: enoughData ? `${inputs.manufacturer} ${inputs.model}` : "כל מאגר הנתונים",
+        comparableCount: sameModel.length,
       };
     }
 
-    // Determine reliability based on dataset representation
-    coverage(inputs){
-      const same = this.records.filter(r => r.manufacturer === inputs.manufacturer && r.model === inputs.model);
+    // How well the dataset covers this car: many listings of the model AND close neighbours = a reliable estimate
+    coverage(inputs) {
+      const sameModelCount = this._sameModel(inputs).length;
       const nearest = this.comparableRecords(inputs, Math.min(12, this.records.length));
-      
-      let totalDistance = 0;
-      nearest.forEach(r => totalDistance += r._distance);
-      const d = nearest.length ? (totalDistance / nearest.length) : 1;
-      
-      let level = "Limited"; 
-      if (same.length >= 20 && d < 0.16) {
-          level = "High";
-      } else if (same.length >= 8 && d < 0.28) {
-          level = "Medium";
-      }
-      
-      return { level, count: same.length, avgDistance: d };
+      const averageDistance = nearest.length
+        ? nearest.reduce((sum, r) => sum + r._distance, 0) / nearest.length
+        : 1;
+
+      let level = "Limited";
+      if (sameModelCount >= 20 && averageDistance < 0.16) level = "High";
+      else if (sameModelCount >= 8 && averageDistance < 0.28) level = "Medium";
+
+      return { level, count: sameModelCount, avgDistance: averageDistance };
     }
 
-    // Most frequent value in an array (used to build a "typical" baseline car)
-    _mode(arr){
-      const c = {};
-      arr.forEach(v => { c[v] = (c[v] || 0) + 1; });
-      let best = null, bestCount = -1;
-      for (const k in c) {
-        if (c[k] > bestCount) { best = k; bestCount = c[k]; }
-      }
-      return best;
-    }
+    // ---------- "Why this price?" ----------
 
-    // Median value in a numeric array
-    _median(arr){
-      const s = [...arr].sort((a, b) => a - b);
-      const n = s.length;
-      if (!n) return 0;
-      const mid = Math.floor(n / 2);
-      return n % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
-    }
-
-    // Build a "typical" reference car for the same manufacturer/model, used
-    // as the baseline for the price-breakdown receipt.
-    referenceProfile(inputs){
-      const same = this.records.filter(r => r.manufacturer === inputs.manufacturer && r.model === inputs.model);
-      const pool = same.length >= 5 ? same : this.records;
+    // A "typical" car of the same model (the most common text values, the median numbers).
+    // It is the starting point of the price breakdown.
+    referenceProfile(inputs) {
+      const sameModel = this._sameModel(inputs);
+      const scoped = sameModel.length >= 5;
+      const pool = scoped ? sameModel : this.records;
+      const column = (key) => pool.map((r) => r[key]);
 
       return {
         manufacturer: inputs.manufacturer,
         model: inputs.model,
-        submodel: this._mode(pool.map(r => r.submodel)),
-        fuel: this._mode(pool.map(r => r.fuel)),
-        transmission: this._mode(pool.map(r => r.transmission)),
-        drive_type: this._mode(pool.map(r => r.drive_type)),
-        year: Math.round(this._median(pool.map(r => r.year))),
-        hand: Math.round(this._median(pool.map(r => r.hand))),
-        engine_liters: this._median(pool.map(r => r.engine_liters)),
-        horsepower: Math.round(this._median(pool.map(r => r.horsepower))),
-        mileage: Math.round(this._median(pool.map(r => r.mileage))),
-        _scoped: same.length >= 5,
-        _poolSize: pool.length
+        submodel: mode(column("submodel")),
+        fuel: mode(column("fuel")),
+        transmission: mode(column("transmission")),
+        drive_type: mode(column("drive_type")),
+        year: Math.round(median(column("year"))),
+        hand: Math.round(median(column("hand"))),
+        engine_liters: median(column("engine_liters")),
+        horsepower: Math.round(median(column("horsepower"))),
+        mileage: Math.round(median(column("mileage"))),
+        _scoped: scoped, // true = based on this model's own listings, false = on the whole dataset
       };
     }
 
     /**
-     * "Why this price?" receipt.
-     * Starts from a typical car for the same manufacturer/model (the
-     * baseline), then swaps in the actual value of one factor at a time and
-     * re-runs the real exported network to see how much that single change
-     * moves the price versus the baseline. Every number here is a genuine
-     * prediction from the network, not a fabricated split — but because the
-     * network is non-linear, the individual deltas won't sum to exactly
-     * (actual price − base price); the leftover is reported as `residual`.
+     * Breaks the price down: start from the typical car, change ONE factor at a time to the user's value,
+     * and run the real network again to see how much that single change moves the price.
+     * Every number is a real prediction, not an invented split. Because the network is non-linear the
+     * changes do not add up exactly to (price - base price); the leftover is returned as `residual`.
      */
-    explainPrice(inputs, actualPrice){
-      const ref = this.referenceProfile(inputs);
-      const basePrice = Math.max(0, this.predict(ref).price);
+    explainPrice(inputs, actualPrice) {
+      const reference = this.referenceProfile(inputs);
+      const basePrice = Math.max(0, this.predict(reference).price);
 
-      const FACTORS = [
-        { key: "year", label: "שנה", fmt: v => `${v}` },
-        { key: "mileage", label: "קילומטראז'", fmt: v => `${Math.round(v).toLocaleString("en-US")} ק״מ` },
-        { key: "submodel", label: "רמת גימור / תת־דגם", fmt: v => `${v}` },
-        { key: "hand", label: "יד", fmt: v => `יד ${v}` },
-        { key: "engine_liters", label: "נפח מנוע", fmt: v => `${(+v).toFixed(1)} ליטר` },
-        { key: "horsepower", label: "כוח סוס", fmt: v => `${v} כ״ס` },
-        { key: "fuel", label: "סוג דלק", fmt: v => (window.HE.fuel[v] || v) },
-        { key: "transmission", label: "תיבת הילוכים", fmt: v => (window.HE.transmission[v] || v) },
-        { key: "drive_type", label: "סוג הנעה", fmt: v => (window.HE.drive_type[v] || v) }
-      ];
+      const items = RECEIPT_FACTORS
+        .map((factor) => {
+          if (inputs[factor.key] === reference[factor.key]) return null; // same as the typical car: no effect
 
-      const items = FACTORS.map(f => {
-        if (inputs[f.key] === ref[f.key]) return null;
-        const swappedPrice = Math.max(0, this.predict({ ...ref, [f.key]: inputs[f.key] }).price);
-        const delta = swappedPrice - basePrice;
-        if (Math.abs(delta) < 1) return null;
-        return {
-          key: f.key,
-          label: f.label,
-          fromLabel: f.fmt(ref[f.key]),
-          toLabel: f.fmt(inputs[f.key]),
-          delta
-        };
-      }).filter(Boolean).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
+          const changedPrice = Math.max(0, this.predict({ ...reference, [factor.key]: inputs[factor.key] }).price);
+          const delta = changedPrice - basePrice;
+          if (Math.abs(delta) < 1) return null; // less than 1 shekel: not worth a line
 
-      const explainedTotal = basePrice + items.reduce((s, i) => s + i.delta, 0);
+          return {
+            key: factor.key,
+            label: factor.label,
+            fromLabel: factor.format(reference[factor.key]),
+            toLabel: factor.format(inputs[factor.key]),
+            delta,
+          };
+        })
+        .filter(Boolean)
+        .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta)); // biggest effect first
+
+      const explainedTotal = basePrice + items.reduce((sum, item) => sum + item.delta, 0);
 
       return {
-        baseline: ref,
+        baseline: reference,
         basePrice,
         items,
         explainedTotal,
         residual: actualPrice - explainedTotal,
-        actualPrice
-      };
-    }
-
-    // Generate summary stats for the dashboard view
-    _stats(){
-      const r = this.records;
-      const prices = r.map(x => x.price).sort((a, b) => a - b);
-      
-      const med = this._median(prices);
-      
-      const uniq = k => new Set(r.map(x => x[k])).size;
-      const avg = k => r.reduce((sum, x) => sum + Number(x[k]), 0) / r.length;
-      
-      const count = k => r.reduce((map, x) => {
-          map[x[k]] = (map[x[k]] || 0) + 1;
-          return map;
-      }, {});
-      
-      const top = k => Object.entries(count(k))
-          .sort((a, b) => b[1] - a[1])
-          .slice(0, 6);
-          
-      return {
-          vehicles: r.length,
-          manufacturers: uniq("manufacturer"),
-          models: uniq("model"),
-          averagePrice: avg("price"),
-          medianPrice: med,
-          averageMileage: avg("mileage"),
-          priceMin: Math.min(...prices),
-          priceMax: Math.max(...prices),
-          topManufacturers: top("manufacturer"),
-          topYears: top("year")
+        actualPrice,
       };
     }
   }
-  
+
   window.CarModel = new CarModel();
 })();

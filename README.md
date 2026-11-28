@@ -29,7 +29,7 @@ data/autoboom_raw.csv
         |  preprocess.py      one-hot encoding + "mileage per year" feature
         v
   numeric table
-        |  train.py           random search + 5-fold cross-validation
+        |  train.py           random search (5-fold CV on the training part) + hold-out test
         |  model.py           5 neural networks that predict log(price), averaged
         v
 Models/price_ensemble.pkl
@@ -40,14 +40,15 @@ assets/data/model.json + dataset.json   ->   read by the website (assets/js/)
 
 ### Model results
 
-| Metric (5-fold cross-validation) | Value |
+| Metric (20% hold-out test set) | Value |
 |---|---|
-| R² | 0.9163 |
-| MAE (average error) | ₪7,406 |
-| RMSE | ₪10,783 |
+| R² | 0.9114 |
+| MAE (average error) | ₪7,528 |
+| RMSE | ₪11,472 |
 
-The final model is an average of 5 networks. Each has two hidden layers (64 and 32 neurons, tanh) and
-is trained on the full dataset after the hyper-parameters were chosen.
+The final model is an average of 5 networks. Each has two hidden layers (128 and 128 neurons, ReLU). 20% of the listings are kept aside as a test set that
+tuning and training never see; the scores above are measured on it. The shipped model is then trained again on
+the full dataset.
 
 ### How the model gets more out of the same data
 
@@ -62,9 +63,9 @@ Without adding a single listing, these changes improved it:
 - **A new feature: mileage per year.** `mileage / (2026 - year + 1)` tells the network whether a car was
   driven a lot or a little *for its age*, which neither year nor mileage shows alone.
 - **A wider hyper-parameter search.** More layer shapes and a wider range of regularisation.
-- **Honest scoring.** Scaling is learned inside each cross-validation fold (it used to be learned from all the
-  data first), and the final score uses different folds than the ones used to pick the settings, so the
-  numbers are not flattered by the search.
+- **Honest scoring (no data leakage).** Scaling is learned from the training rows only. The settings are tuned
+  on 80% of the data and the score is measured on the other 20%, which tuning never touched. (Tuning on all
+  the data and scoring on the same rows, even with different folds, gives slightly flattering numbers.)
 
 More accuracy beyond this needs new information (for example last test date or the date the car went on the
 road), not a bigger network: with ~2,700 listings and 117 models, a bigger network mostly memorises.
@@ -110,11 +111,12 @@ Auto-Price/
 │   ├── js/model.js         runs the neural networks in the browser
 │   ├── js/chart.js         SVG scatter chart
 │   ├── js/main.js          page logic (form, results, what-if, receipt)
+│   ├── js/i18n.js          Hebrew texts for dataset values
 │   ├── data/               model.json + dataset.json (created by export_model.py)
 │   └── images/icon.png
 ├── src/                    the Python pipeline
-│   ├── config.py           all file paths
-|   ├── scraper.py          scrapes the data from autoboom
+│   ├── config.py           all file paths, column groups and model settings
+│   ├── scraper.py          scraped the data from autoboom (no longer works)
 │   ├── clean_data.py       step 1
 │   ├── eda.py              step 2
 │   ├── preprocess.py       step 3
@@ -144,8 +146,8 @@ python src/main.py
 ```
 
 This runs the whole pipeline and overwrites `graphs/`, `Models/` and `assets/data/`.
-Training takes around 10 minutes on a single CPU core (30 hyper-parameter combinations x 5 folds, then
-5 networks x 5 folds for the final score). Change `N_MODELS` in `src/config.py` to average more or fewer
+Training takes around 10 minutes on a single CPU core (30 hyper-parameter combinations x 5 folds on the training part, then
+the final networks). Change `N_MODELS` in `src/config.py` to average more or fewer
 networks (more networks = steadier prices, but a bigger `model.json`).
 
 To use new data, replace `data/autoboom_raw.csv`. Required columns:
@@ -158,5 +160,5 @@ Leave `engine_liters` and `horsepower` empty for electric cars.
   condition, location or seller motivation.
 - It only knows the 14 manufacturers and the models in the dataset; rare models were removed.
 - Prices are asking prices from listings, not final sale prices.
-- Scrapper is no longer working because the website is blocking it.
+- The scraper is no longer working because the website is blocking it.
 

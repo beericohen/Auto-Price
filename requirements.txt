@@ -5,3 +5,7 @@ scikit-learn
 joblib
 matplotlib
 seaborn
+
+# Only for src/scraper.py (which no longer works):
+# selenium
+# beautifulsoup4

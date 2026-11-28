@@ -1,38 +1,49 @@
 /**
- * Page logic: fills the form, runs the model on submit, and draws the results
+ * Page logic: fills the form, runs the model when the form is submitted and draws the results
  * (price, market position, similar cars, deal score, "why this price?", what-if sliders).
- * The model itself lives in model.js, the scatter chart in chart.js.
+ *
+ * The neural network lives in model.js (window.CarModel), the scatter chart in chart.js, and the
+ * Hebrew names of dataset values in i18n.js. This file only connects them to the page.
+ * (It is loaded with type="module", so it starts after the page has been parsed.)
  */
 
-// Query selectors
-const $ = (s) => document.querySelector(s);
-const $$ = (s) => [...document.querySelectorAll(s)];
+const M = window.CarModel;
 
-// Formatting utilities
+// ---------- Small helpers ----------
+
+const $ = (selector) => document.querySelector(selector);
+const $$ = (selector) => [...document.querySelectorAll(selector)];
+
+// \u2066 ... \u2069 keep "₪" and the digits in the right order inside the right-to-left Hebrew text
 const money = (n) => `\u2066₪${Math.round(n).toLocaleString("en-US")}\u2069`;
+const moneySigned = (n) =>
+  `\u2066${n > 0 ? "+" : n < 0 ? "\u2212" : "±"}₪${Math.round(Math.abs(n)).toLocaleString("en-US")}\u2069`;
 const whole = (n) => Math.round(n).toLocaleString("en-US");
 
-// Dropdown population helper
-function fill(sel, values, placeholder, labels) {
-  sel.innerHTML = "";
+// What the page remembers about the last valuation (the what-if sliders compare against it)
+const state = { lastInputs: null, lastPrice: null, mode: "buy" };
+
+// Put a list of options into a <select>. `labels` optionally translates a value to the text shown.
+function fillSelect(select, values, placeholder, labels) {
+  select.innerHTML = "";
   if (placeholder) {
-    const o = document.createElement("option");
-    o.textContent = placeholder;
-    o.value = "";
-    o.disabled = true;
-    o.selected = true;
-    sel.append(o);
+    const option = document.createElement("option");
+    option.textContent = placeholder;
+    option.value = "";
+    option.disabled = true;
+    option.selected = true;
+    select.append(option);
   }
-  for (const v of values || []) {
-    const o = document.createElement("option");
-    o.value = v;
-    o.textContent = (labels && labels[v]) || v;
-    sel.append(o);
+  for (const value of values) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = (labels && labels[value]) || value;
+    select.append(option);
   }
 }
 
-// Range slider styling helper
-function slider(input) {
+// Colour the filled part of a range slider (CSS reads the --fill variable)
+function setupSliderFill(input) {
   const paint = () => {
     const percentage = ((input.value - input.min) / (input.max - input.min)) * 100;
     input.style.setProperty("--fill", `${percentage}%`);
@@ -41,98 +52,111 @@ function slider(input) {
   paint();
 }
 
-// Smooth number counting animation
-function animateNumber(el, to, duration = 650) {
-  const from = Number(el.dataset.value || 0);
+// A range slider with a text next to it that always shows its current value
+function setupSlider(inputSelector, outputSelector, format) {
+  const input = $(inputSelector);
+  const output = $(outputSelector);
+  const showValue = () => { output.textContent = format(input.value); };
+  setupSliderFill(input);
+  input.addEventListener("input", showValue);
+  showValue();
+  return input;
+}
+
+// Count a number up (or down) to its new value in 650 ms
+function animateNumber(element, to, duration = 650) {
+  const from = Number(element.dataset.value || 0);
   const start = performance.now();
 
-  const step = (t) => {
-    const p = Math.min(1, (t - start) / duration);
-    const easeOutCubic = 1 - Math.pow(1 - p, 3);
-    const currentVal = from + (to - from) * easeOutCubic;
+  const step = (now) => {
+    const progress = Math.min(1, (now - start) / duration);
+    const eased = 1 - Math.pow(1 - progress, 3); // fast at first, slow at the end
+    element.textContent = whole(from + (to - from) * eased);
 
-    el.textContent = whole(currentVal);
-
-    if (p < 1) {
+    if (progress < 1) {
       requestAnimationFrame(step);
     } else {
-      el.dataset.value = to;
+      element.dataset.value = to;
     }
   };
   requestAnimationFrame(step);
 }
 
-// Signed money formatting, e.g. "+₪4,200" / "−₪1,100"
-const moneySigned = (n) => `\u2066${n > 0 ? "+" : n < 0 ? "\u2212" : "±"}₪${Math.round(Math.abs(n)).toLocaleString("en-US")}\u2069`;
+// Play a CSS animation again: remove the class, force the browser to notice, add it back
+function replayAnimation(element, className) {
+  element.classList.remove(className);
+  void element.offsetWidth;
+  element.classList.add(className);
+}
 
-// ---------- Theme toggle ----------
+// ---------- Theme (dark / light) ----------
+// The saved theme is applied by a tiny script in index.html's <head>, so the page never flashes the wrong colours.
+
 function setupTheme() {
-  const btn = $("#theme-toggle");
-  const root = document.documentElement;
-
-  btn.addEventListener("click", () => {
+  $("#theme-toggle").addEventListener("click", () => {
+    const root = document.documentElement;
     const next = root.getAttribute("data-theme") === "light" ? "dark" : "light";
     root.setAttribute("data-theme", next);
-    try { localStorage.setItem("autoprice-theme", next); } catch (e) {}
+    try { localStorage.setItem("autoprice-theme", next); } catch (e) { /* storage can be blocked: ignore */ }
   });
 }
 
-// ---------- Progressive 3-step form ----------
+// ---------- The 3-step form ----------
+
 function setupStepper() {
   const steps = $$(".form-step");
   const dots = $$(".step-dot");
-  const bar = $("#step-bar-fill");
   const panel = $("#valuation-form");
   let current = 1;
 
-  function requiredOk(step) {
-    if (step !== 1) return true;
-    return !!($("#f-manufacturer").value && $("#f-model").value && $("#f-submodel").value);
+  // Step 1 needs the manufacturer, model and submodel before the user can move on
+  const canLeave = (step) => step !== 1 || !!($("#f-manufacturer").value && $("#f-model").value && $("#f-submodel").value);
+
+  function render(direction) {
+    steps.forEach((step) => {
+      const n = +step.dataset.step;
+      step.classList.toggle("is-active", n === current);
+      step.classList.toggle("dir-back", n === current && direction === "back");
+    });
+    dots.forEach((dot) => {
+      const n = +dot.dataset.dot;
+      dot.classList.toggle("active", n === current);
+      dot.classList.toggle("done", n < current);
+      dot.setAttribute("aria-selected", n === current ? "true" : "false");
+    });
+    $("#step-bar-fill").style.width = `${(current / steps.length) * 100}%`;
   }
 
-  function render(dir) {
-    steps.forEach((s) => {
-      const n = +s.dataset.step;
-      s.classList.toggle("is-active", n === current);
-      s.classList.toggle("dir-back", n === current && dir === "back");
-    });
-    dots.forEach((d) => {
-      const n = +d.dataset.dot;
-      d.classList.toggle("active", n === current);
-      d.classList.toggle("done", n < current);
-      d.setAttribute("aria-selected", n === current ? "true" : "false");
-    });
-    bar.style.width = `${(current / steps.length) * 100}%`;
-  }
-
-  function goTo(n, dir) {
-    if (n > current && !requiredOk(current)) {
+  function goTo(step, direction) {
+    if (step > current && !canLeave(current)) {
       $("#load-status").textContent = "בחרו קודם יצרן, דגם ותת־דגם.";
-      panel.classList.remove("shake");
-      void panel.offsetWidth;
-      panel.classList.add("shake");
+      replayAnimation(panel, "shake");
       return;
     }
     $("#load-status").textContent = "";
-    current = n;
-    render(dir);
+    current = step;
+    render(direction);
   }
 
-  $$(".step-next").forEach((b) => (b.onclick = () => goTo(+b.dataset.goto, "next")));
-  $$(".step-back").forEach((b) => (b.onclick = () => goTo(+b.dataset.goto, "back")));
-  dots.forEach((d) => {
-    d.onclick = () => goTo(+d.dataset.dot, +d.dataset.dot < current ? "back" : "next");
-    d.onkeydown = (e) => {
-      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); d.onclick(); }
+  $$(".step-next").forEach((button) => { button.onclick = () => goTo(+button.dataset.goto, "next"); });
+  $$(".step-back").forEach((button) => { button.onclick = () => goTo(+button.dataset.goto, "back"); });
+  dots.forEach((dot) => {
+    dot.onclick = () => goTo(+dot.dataset.dot, +dot.dataset.dot < current ? "back" : "next");
+    dot.onkeydown = (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        dot.onclick();
+      }
     };
   });
 
   render();
-  return { goTo, reset: () => goTo(1, "back") };
 }
 
-// Gather all form inputs
-function inputs() {
+// ---------- Form fields ----------
+
+// Read everything the user chose, in the same format the model expects
+function readForm() {
   return {
     manufacturer: $("#f-manufacturer").value,
     model: $("#f-model").value,
@@ -148,10 +172,126 @@ function inputs() {
   };
 }
 
-// Compare the seller's asking price with the model's estimate.
-// score: 100 = very cheap, 0 = very expensive (clamped to 0-100).
-function dealScore(value, asking) {
-  const ratio = asking / value;
+function setupFormFields() {
+  const manufacturer = $("#f-manufacturer");
+  const model = $("#f-model");
+  const submodel = $("#f-submodel");
+
+  fillSelect(manufacturer, M.options.manufacturer, "בחרו יצרן");
+  fillSelect($("#f-fuel"), M.options.fuel, null, window.HE.fuel);
+  fillSelect($("#f-transmission"), M.options.transmission, null, window.HE.transmission);
+  fillSelect($("#f-drive"), M.options.drive_type, null, window.HE.drive_type);
+
+  // Model and submodel stay disabled until the choice before them is made
+  fillSelect(model, [], "בחרו קודם יצרן");
+  fillSelect(submodel, [], "בחרו קודם דגם");
+  model.disabled = true;
+  submodel.disabled = true;
+
+  // Cascading dropdowns: manufacturer -> its models -> that model's submodels
+  manufacturer.addEventListener("change", () => {
+    const models = M.manufacturerToModels[manufacturer.value] || [];
+    fillSelect(model, models, "בחרו דגם");
+    model.disabled = models.length === 0;
+    fillSelect(submodel, [], "בחרו קודם דגם");
+    submodel.disabled = true;
+  });
+  model.addEventListener("change", () => {
+    const submodels = M.modelToSubmodels[model.value] || [];
+    fillSelect(submodel, submodels, "בחרו תת־דגם");
+    submodel.disabled = submodels.length === 0;
+  });
+
+  // Sliders: [input, the text that shows its value, how to write the value]
+  setupSlider("#f-year", '[data-out-for="f-year"]', (v) => v);
+  setupSlider("#f-hand", '[data-out-for="f-hand"]', (v) => `יד ${v}`);
+  setupSlider("#f-mileage", '[data-out-for="f-mileage"]', (v) => `${whole(v)} ק״מ`);
+  setupSlider("#f-engine", '[data-out-for="f-engine"]', (v) => `${(+v).toFixed(1)} ליטר`);
+  setupSlider("#f-horsepower", '[data-out-for="f-horsepower"]', (v) => `${v} כ״ס`);
+
+  // Buy / sell switch: only the text of the submit button changes
+  $$(".mode-toggle button").forEach((button) => {
+    button.onclick = () => {
+      $$(".mode-toggle button").forEach((b) => b.classList.remove("active"));
+      button.classList.add("active");
+      state.mode = button.dataset.mode;
+      $("#submit-label").textContent = state.mode === "buy" ? "חישוב שווי שוק" : "חישוב מחיר מבוקש";
+    };
+  });
+}
+
+// ---------- Static parts of the page (do not depend on the user's car) ----------
+
+// Horizontal bars, e.g. the most common manufacturers. `rows` is a list of [name, count].
+function renderBars(selector, rows) {
+  if (!rows.length) {
+    $(selector).innerHTML = "<p>אין נתונים זמינים.</p>";
+    return;
+  }
+  const max = Math.max(...rows.map(([, count]) => count)) || 1;
+  $(selector).innerHTML = rows
+    .map(([name, count]) => `
+      <div class="bar-row">
+        <span>${name}</span>
+        <div><i style="width:${(count / max) * 100}%"></i></div>
+        <b>${count}</b>
+      </div>
+    `)
+    .join("");
+}
+
+// The "dataset at a glance" section (the numbers were calculated by export_model.py)
+function renderDashboard() {
+  const stats = M.stats;
+  $("#dash-vehicles").textContent = whole(stats.n_rows);
+  $("#dash-makers").textContent = whole(stats.manufacturer_count);
+  $("#dash-models").textContent = whole(stats.model_count);
+  $("#dash-median").textContent = money(stats.median_price);
+  $("#dash-average").textContent = money(stats.average_price);
+  $("#dash-mileage").textContent = whole(stats.average_mileage) + " ק״מ";
+
+  renderBars("#maker-bars", stats.top_manufacturers);
+  renderBars("#year-bars", [...stats.top_years].sort((a, b) => +a[0] - +b[0])); // oldest year first
+}
+
+// The "model" section: validation scores, architecture and feature importance
+function renderModelFacts() {
+  const { validation, architecture, feature_order, feature_importance, trained_at } = M.model;
+
+  $("#stat-r2").textContent = validation.r2.toFixed(4);
+  $("#stat-mae").textContent = money(validation.mae);
+  $("#stat-rmse").textContent = money(validation.rmse);
+  $("#stat-rows").textContent = whole(M.stats.n_rows);
+
+  $("#stat-features").textContent = feature_order.length;
+  $("#stat-hidden-1").textContent = architecture.hidden_layer_sizes[0];
+  $("#stat-hidden-2").textContent = architecture.hidden_layer_sizes[1];
+  $("#stat-networks").textContent = architecture.n_networks;
+  $$(".stat-activation").forEach((element) => {
+    element.textContent = architecture.activation === "relu" ? "ReLU" : architecture.activation;
+  });
+
+  const trainedAt = new Date(trained_at + "T00:00:00");
+  $("#stat-trained").textContent = trainedAt.toLocaleDateString("he-IL", { year: "numeric", month: "short", day: "numeric" });
+
+  $("#importance-method").textContent = window.HE.importanceMethod;
+  $("#importance-bars").innerHTML = feature_importance
+    .map((item) => `
+      <div class="imp-row">
+        <span>${window.HE.importance[item.key] || item.label}</span>
+        <div class="imp-track"><i class="imp-fill" style="--pct:${item.pct}%"></i></div>
+        <b>${item.pct}%</b>
+      </div>
+    `)
+    .join("");
+}
+
+// ---------- Showing the result of a valuation ----------
+
+// Compare the seller's asking price with the estimate.
+// score: 100 = very cheap, 0 = very expensive. The label depends on asking price / estimate.
+function dealScore(estimate, asking) {
+  const ratio = asking / estimate;
   const score = Math.max(0, Math.min(100, Math.round(100 - (ratio - 0.7) * 100)));
 
   if (ratio <= 0.9) return { score, label: "עסקה מצוינת", cls: "good" };
@@ -159,385 +299,268 @@ function dealScore(value, asking) {
   return { score, label: "ייתכן שהמחיר מופרז", cls: "bad" };
 }
 
-// Main application startup routine
-async function boot() {
-  const status = $("#load-status");
-  
-  try {
-    await window.CarModel.ready;
-  } catch (e) {
-    status.textContent = "לא הצלחנו לטעון את נתוני ההערכה. ודאו שהקבצים assets/data/model.json ו-assets/data/dataset.json קיימים ורעננו את הדף.";
-    console.error(e);
-    return;
-  }
-  
-  const M = window.CarModel;
+// The price, and the range of +/- the model's average error (MAE) around it
+function showPrice(price) {
+  const mae = M.model.validation.mae;
 
-  setupTheme();
-  const stepper = setupStepper();
-  
-  // Form fields
-  const man = $("#f-manufacturer");
-  const model = $("#f-model");
-  const sub = $("#f-submodel");
-  const fuel = $("#f-fuel");
-  const trans = $("#f-transmission");
-  const drive = $("#f-drive");
-  
-  fill(man, M.options.manufacturer, "בחרו יצרן");
-  fill(fuel, M.options.fuel, null, window.HE.fuel);
-  fill(trans, M.options.transmission, null, window.HE.transmission);
-  fill(drive, M.options.drive_type, null, window.HE.drive_type);
-  
-  model.disabled = true;
-  sub.disabled = true;
-  fill(model, [], "בחרו קודם יצרן");
-  fill(sub, [], "בחרו קודם דגם");
-  
-  // Set up range sliders and formatting
-  const ranges = [
-    ["#f-year", (v) => v],
-    ["#f-hand", (v) => `יד ${v}`],
-    ["#f-mileage", (v) => `${whole(v)} ק״מ`],
-    ["#f-engine", (v) => `${(+v).toFixed(1)} ליטר`],
-    ["#f-horsepower", (v) => `${v} כ״ס`],
-  ];
-  
-  ranges.forEach(([s, fmt]) => {
-    const i = $(s);
-    const o = document.querySelector(`[data-out-for="${i.id}"]`);
-    slider(i);
-    const render = () => (o.textContent = fmt(i.value));
-    i.addEventListener("input", render);
-    render();
-  });
-  
-  // Handle cascading dropdowns
-  man.addEventListener("change", () => {
-    const models = M.manufacturerToModels[man.value] || [];
-    fill(model, models, "בחרו דגם");
-    model.disabled = models.length === 0;
-    sub.disabled = true;
-    fill(sub, [], "בחרו קודם דגם");
-  });
-  
-  model.addEventListener("change", () => {
-    const subs = M.modelToSubmodels[model.value] || [];
-    fill(sub, subs, "בחרו תת־דגם");
-    sub.disabled = subs.length === 0;
-  });
-  
-  // Scatter chart (price vs mileage / year) with a toggle for the x axis
-  const chart = new window.ScatterChart($("#scatter-svg"), M.records);
-  $$(".axis-toggle button").forEach((b) => {
-    b.onclick = () => {
-      $$(".axis-toggle button").forEach((x) => x.classList.remove("active"));
-      b.classList.add("active");
-      chart.setAxis(b.dataset.axis);
-    };
-  });
-
-  let lastInputs = null;
-  let lastPrice = null;
-  let mode = "buy";
-  
-  // Render similar vehicles
-  function renderSimilar(xs, price) {
-    const rows = M.comparableRecords(xs, 6);
-    const grid = $("#similar-grid");
-    grid.innerHTML = "";
-    
-    if (!rows.length) {
-      grid.innerHTML = '<div class="empty-card">לא נמצאו רכבים דומים במאגר הנתונים.</div>';
-      return;
-    }
-    
-    rows.forEach((r) => {
-      const d = Math.round(r.price - price);
-      const card = document.createElement("article");
-      card.className = "similar-card";
-      card.innerHTML = `
-        <div class="similar-title">
-          <strong>${r.manufacturer} ${r.model}</strong>
-          <span>${r.year}</span>
-        </div>
-        <div class="similar-meta">
-          ${r.submodel} · ${whole(r.mileage)} ק״מ · יד ${r.hand}
-        </div>
-        <div class="similar-bottom">
-          <strong>${money(r.price)}</strong>
-          <span class="${d >= 0 ? "above" : "below"}">${moneySigned(d)} לעומת ההערכה</span>
-        </div>
-      `;
-      grid.append(card);
-    });
-  }
-  
-  // Render dashboard statistics
-  function renderBars() {
-    const S = M.datasetStats;
-    
-    $("#dash-vehicles").textContent = whole(S.vehicles);
-    $("#dash-makers").textContent = whole(S.manufacturers);
-    $("#dash-models").textContent = whole(S.models);
-    $("#dash-median").textContent = money(S.medianPrice);
-    $("#dash-average").textContent = money(S.averagePrice);
-    $("#dash-mileage").textContent = whole(S.averageMileage) + " ק״מ";
-    
-    const bars = (id, data) => {
-      if (!data?.length) {
-        $(id).innerHTML = "<p>אין נתונים זמינים.</p>";
-        return;
-      }
-      const max = Math.max(...data.map((x) => x[1])) || 1;
-      $(id).innerHTML = data
-        .map(([k, v]) => `
-          <div class="bar-row">
-            <span>${k}</span>
-            <div><i style="width:${(v / max) * 100}%"></i></div>
-            <b>${v}</b>
-          </div>
-        `)
-        .join("");
-    };
-    
-    bars("#maker-bars", S.topManufacturers);
-    bars("#year-bars", [...(S.topYears || [])].sort((a, b) => +a[0] - +b[0]));
-  }
-  
-  renderBars();
-  
-  // Output ML validation statistics
-  $("#stat-r2").textContent = M.meta.validation.r2.toFixed(4);
-  $("#stat-mae").textContent = money(M.meta.validation.mae);
-  $("#stat-rmse").textContent = money(M.meta.validation.rmse);
-  
-  $("#stat-rows").textContent = whole(M.stats.n_rows);
-  $("#stat-features").textContent = M.meta.nFeatures;
-  $("#stat-hidden-1").textContent = M.meta.hiddenLayers[0];
-  $("#stat-hidden-2").textContent = M.meta.hiddenLayers[1];
-  $("#stat-networks").textContent = M.meta.networkCount;
-  document.querySelectorAll(".stat-activation").forEach(el => {
-    el.textContent = M.meta.activation === "relu" ? "ReLU" : M.meta.activation;
-  });
-
-  // Training date
-  const trained = new Date(M.meta.trainedAt + "T00:00:00");
-  $("#stat-trained").textContent = trained.toLocaleDateString("he-IL", { year: "numeric", month: "short", day: "numeric" });
-
-  // Feature importance bars
-  $("#importance-method").textContent = M.meta.featureImportanceMethod.startsWith("Sum of absolute") ? "סכום גדלי המשקלים המוחלטים של שכבת הקלט לכל מאפיין (קבוצות one-hot מאוחדות), בממוצע על כל הרשתות ומנורמל ל-100%. משקף את רגישות הרשת המאומנת לכל מאפיין — לא פירוק SHAP או פירוק בשקלים." : M.meta.featureImportanceMethod;
-  $("#importance-bars").innerHTML = M.meta.featureImportance
-    .map((it) => `
-      <div class="imp-row">
-        <span>${window.HE.importance[it.key] || it.label}</span>
-        <div class="imp-track"><i class="imp-fill" style="--pct:${it.pct}%"></i></div>
-        <b>${it.pct}%</b>
-      </div>
-    `).join("");
-
-  // Handle Buy/Sell toggle
-  $$(".mode-toggle button").forEach((b) => {
-    b.onclick = () => {
-      $$(".mode-toggle button").forEach((x) => x.classList.remove("active"));
-      b.classList.add("active");
-      mode = b.dataset.mode;
-      $("#submit-label").textContent = mode === "buy" ? "חישוב שווי שוק" : "חישוב מחיר מבוקש";
-    };
-  });
-  
-  // Main Valuation Submit event
-  $("#valuation-form").onsubmit = async (e) => {
-    e.preventDefault();
-    const xs = inputs();
-    
-    if (!xs.manufacturer || !xs.model || !xs.submodel) {
-      status.textContent = "בחרו קודם יצרן, דגם ותת־דגם.";
-      return;
-    }
-    
-    status.textContent = "מנתח נתוני שוק…";
-    $("#valuation-form").classList.add("is-loading");
-    $(".calc-submit").classList.add("is-busy");
-    
-    // Artificial delay for UI feedback
-    await new Promise((r) => setTimeout(r, 120));
-    
-    try {
-      const price = Math.max(0, M.predict(xs).price);
-      lastInputs = xs;
-      lastPrice = price;
-      
-      animateNumber($("#price-value"), price);
-      $("#price-value").classList.remove("bump");
-      void $("#price-value").offsetWidth;
-      $("#price-value").classList.add("bump");
-      $("#range-low").textContent = money(Math.max(0, price - M.meta.validation.mae));
-      $("#range-high").textContent = money(price + M.meta.validation.mae);
-      
-      const pos = M.marketPosition(xs, price);
-      const cov = M.coverage(xs);
-      
-      $("#percentile").textContent = pos.percentile;
-      $("#position-marker").style.insetInlineStart = `${pos.percentile}%`;
-      $("#position-scope").textContent = pos.scope;
-      
-      $("#position-title").textContent =
-        pos.percentile >= 70
-          ? "מחיר גבוה מרוב המודעות הדומות"
-          : pos.percentile <= 30
-          ? "מחיר נמוך מרוב המודעות הדומות"
-          : "באמצע השוק";
-          
-      $("#position-text").textContent = `הרכב שלכם יקר מ-${pos.percentile}% מתוך ${whole(pos.count)} מודעות (${pos.scope}).`;
-      $("#market-summary").textContent = `${pos.comparableCount} מודעות ${xs.manufacturer} ${xs.model} זמינות להשוואה.`;
-      
-      chart.setYou({ mileage: xs.mileage, year: xs.year, price });
-      renderSimilar(xs, price);
-      
-      const covScore = cov.level === "High" ? 90 : cov.level === "Medium" ? 65 : 35;
-      $("#coverage-level").textContent = window.HE.coverage[cov.level] || cov.level;
-      $("#coverage-fill").style.width = covScore + "%";
-      
-      $("#coverage-text").textContent = cov.count
-        ? `נמצאו ${cov.count} מודעות ${xs.manufacturer} ${xs.model} תואמות; המהימנות משקפת כיסוי ודמיון במאגר, ולא רווח סמך סטטיסטי.`
-        : "לא נמצאו מודעות תואמות לדגם, ולכן הכיסוי מוגבל.";
-        
-      const asking = +$("#f-asking").value;
-      const dc = $("#deal-card");
-      
-      if (asking > 0) {
-        const d = dealScore(price, asking);
-        dc.hidden = false;
-        dc.className = "deal-card " + d.cls;
-        $("#deal-score").textContent = d.score + " / 100";
-        $("#deal-label").textContent = d.label;
-        $("#deal-fill").style.width = d.score + "%";
-        $("#deal-explain").textContent = `המוכר מבקש ${money(asking)} — ${Math.round((Math.abs(price - asking) / price) * 100)}% ${asking < price ? "מתחת" : "מעל"} להערכת המודל.`;
-      } else {
-        dc.hidden = true;
-      }
-      
-      status.textContent = "ההערכה הושלמה";
-      
-      // Update What-If Simulator (year / owners / mileage all seeded from this result)
-      const wiYear = $("#whatif-year"), wiHand = $("#whatif-hand"), wiMileage = $("#whatif-mileage");
-      wiYear.value = xs.year;
-      wiHand.value = xs.hand;
-      wiMileage.value = xs.mileage;
-      [wiYear, wiHand, wiMileage].forEach((el) => el.dispatchEvent(new Event("input")));
-      $("#whatif-current").textContent = money(price);
-      $("#whatif-new").textContent = money(price);
-      $("#whatif-delta").textContent = "הזיזו מחוון כדי להריץ חיזוי נוסף של המודל.";
-      $("#whatif-delta").classList.remove("flash");
-
-      renderReceipt(M, xs, price);
-      
-      $("#valuation").classList.add("has-result");
-      
-    } catch (err) {
-      console.error(err);
-      status.textContent = "לא הצלחנו לחשב את ההערכה. בדקו את פרטי הרכב שנבחרו ונסו שוב.";
-    } finally {
-      $("#valuation-form").classList.remove("is-loading");
-      $(".calc-submit").classList.remove("is-busy");
-    }
-  };
-  
-  // What-If Simulator: year / owners / mileage each re-run the real model
-  const wiFmt = {
-    "#whatif-year": (v) => `${v}`,
-    "#whatif-hand": (v) => `יד ${v}`,
-    "#whatif-mileage": (v) => `${whole(v)} ק״מ`,
-  };
-  $$("#whatif-year, #whatif-hand, #whatif-mileage").forEach((el) => {
-    slider(el);
-    const out = $(`${el.id === "whatif-year" ? "#whatif-year-value" : el.id === "whatif-hand" ? "#whatif-hand-value" : "#whatif-mileage-value"}`);
-    const paintLabel = () => (out.textContent = wiFmt[`#${el.id}`](el.value));
-    paintLabel();
-    el.addEventListener("input", () => {
-      paintLabel();
-      if (!lastInputs) return;
-
-      const xs = { ...lastInputs, year: +$("#whatif-year").value, hand: +$("#whatif-hand").value, mileage: +$("#whatif-mileage").value };
-      const p = Math.max(0, M.predict(xs).price);
-
-      const newEl = $("#whatif-new");
-      newEl.textContent = money(p);
-      newEl.classList.remove("pulse");
-      void newEl.offsetWidth;
-      newEl.classList.add("pulse");
-
-      const d = p - lastPrice;
-      const note = $("#whatif-delta");
-      note.textContent = `${moneySigned(d)} לעומת ההערכה הנוכחית · הרצה אמיתית של המודל`;
-      note.classList.remove("flash");
-      void note.offsetWidth;
-      note.classList.add("flash");
-    });
-  });
-
-  // "Why this price?" receipt — one line per factor, each a real re-run of the network
-  function renderReceipt(M, xs, price) {
-    const exp = M.explainPrice(xs, price);
-
-    $("#receipt-empty").hidden = true;
-    $("#receipt").hidden = false;
-
-    $("#receipt-car").textContent = `${xs.manufacturer} ${xs.model} ${xs.submodel}`;
-    $("#receipt-date").textContent = new Date().toLocaleDateString("he-IL", { year: "numeric", month: "short", day: "numeric" });
-    $("#receipt-base-value").textContent = money(exp.basePrice);
-    $("#receipt-base-note").textContent = exp.baseline._scoped
-      ? `(${xs.manufacturer} ${xs.model} טיפוסי)`
-      : "(רכב טיפוסי במאגר)";
-
-    const items = [...exp.items];
-    if (Math.abs(exp.residual) >= 50) {
-      items.push({
-        key: "residual",
-        label: "אינטראקציות נוספות במודל",
-        fromLabel: "השפעות לא ליניאריות מעבר להחלפת גורם בודד",
-        toLabel: "",
-        delta: exp.residual,
-        isResidual: true,
-      });
-    }
-
-    const itemsWrap = $("#receipt-items");
-    itemsWrap.innerHTML = items.map((it, i) => {
-      const cls = it.delta >= 0 ? "pos" : "neg";
-      const detail = it.isResidual ? it.fromLabel : `${it.fromLabel} ← ${it.toLabel}`;
-      return `
-        <div class="receipt-item" style="animation-delay:${i * 90}ms">
-          <div class="ri-text"><span class="ri-label">${it.label}</span><span class="ri-detail">${detail}</span></div>
-          <span class="ri-amount ${cls}">${moneySigned(it.delta)}</span>
-        </div>
-      `;
-    }).join("");
-
-    $("#receipt-total").textContent = money(exp.actualPrice);
-    $("#receipt-note").textContent = "הערכת הבסיס בתוספת כל השורות שלמעלה משחזרת בדיוק את החיזוי בפועל של המודל.";
-  }
-  
-  $("#cta-start").onclick = () => $("#valuation").scrollIntoView({ behavior: "smooth" });
-  
-  // Setup intersection observer for scroll animations
-  const io = new IntersectionObserver(
-    (es) => {
-      es.forEach((e) => {
-        if (e.isIntersecting) e.target.classList.add("in-view");
-      });
-    },
-    { threshold: 0.08 }
-  );
-  $$(".section,.hero-copy,.hero-visual").forEach((e) => io.observe(e));
+  animateNumber($("#price-value"), price);
+  replayAnimation($("#price-value"), "bump");
+  $("#range-low").textContent = money(Math.max(0, price - mae));
+  $("#range-high").textContent = money(price + mae);
 }
 
-// Start the app
-boot().catch((err) => {
-  console.error("Auto-Price startup failed:", err);
-  const status = $("#load-status");
-  if (status) {
-    status.textContent = "המחשבון לא הצליח לעלות. בדקו את קונסולת הדפדפן לפרטי השגיאה.";
+// "Where does the car stand among the listings?" (the percentage bar)
+function showMarketPosition(xs, price) {
+  const position = M.marketPosition(xs, price);
+
+  $("#percentile").textContent = position.percentile;
+  $("#position-marker").style.insetInlineStart = `${position.percentile}%`;
+  $("#position-scope").textContent = position.scope;
+  $("#position-title").textContent =
+    position.percentile >= 70 ? "מחיר גבוה מרוב המודעות הדומות"
+    : position.percentile <= 30 ? "מחיר נמוך מרוב המודעות הדומות"
+    : "באמצע השוק";
+  $("#position-text").textContent = `הרכב שלכם יקר מ-${position.percentile}% מתוך ${whole(position.count)} מודעות (${position.scope}).`;
+  $("#market-summary").textContent = `${position.comparableCount} מודעות ${xs.manufacturer} ${xs.model} זמינות להשוואה.`;
+}
+
+// How reliable the estimate is, based on how many similar listings exist
+function showCoverage(xs) {
+  const coverage = M.coverage(xs);
+  const fillPercent = { High: 90, Medium: 65, Limited: 35 }[coverage.level];
+
+  $("#coverage-level").textContent = window.HE.coverage[coverage.level] || coverage.level;
+  $("#coverage-fill").style.width = fillPercent + "%";
+  $("#coverage-text").textContent = coverage.count
+    ? `נמצאו ${coverage.count} מודעות ${xs.manufacturer} ${xs.model} תואמות; המהימנות משקפת כיסוי ודמיון במאגר, ולא רווח סמך סטטיסטי.`
+    : "לא נמצאו מודעות תואמות לדגם, ולכן הכיסוי מוגבל.";
+}
+
+// The nearest real listings
+function showSimilarCars(xs, price) {
+  const rows = M.comparableRecords(xs, 6);
+  const grid = $("#similar-grid");
+  grid.innerHTML = "";
+
+  if (!rows.length) {
+    grid.innerHTML = '<div class="empty-card">לא נמצאו רכבים דומים במאגר הנתונים.</div>';
+    return;
   }
+
+  for (const car of rows) {
+    const difference = Math.round(car.price - price);
+    const card = document.createElement("article");
+    card.className = "similar-card";
+    card.innerHTML = `
+      <div class="similar-title">
+        <strong>${car.manufacturer} ${car.model}</strong>
+        <span>${car.year}</span>
+      </div>
+      <div class="similar-meta">
+        ${car.submodel} · ${whole(car.mileage)} ק״מ · יד ${car.hand}
+      </div>
+      <div class="similar-bottom">
+        <strong>${money(car.price)}</strong>
+        <span class="${difference >= 0 ? "above" : "below"}">${moneySigned(difference)} לעומת ההערכה</span>
+      </div>
+    `;
+    grid.append(card);
+  }
+}
+
+// The deal score is shown only if the user typed the seller's asking price
+function showDealScore(price) {
+  const asking = +$("#f-asking").value;
+  const card = $("#deal-card");
+
+  if (!(asking > 0)) {
+    card.hidden = true;
+    return;
+  }
+
+  const deal = dealScore(price, asking);
+  const percentDifference = Math.round((Math.abs(price - asking) / price) * 100);
+
+  card.hidden = false;
+  card.className = "deal-card " + deal.cls;
+  $("#deal-score").textContent = deal.score + " / 100";
+  $("#deal-label").textContent = deal.label;
+  $("#deal-fill").style.width = deal.score + "%";
+  $("#deal-explain").textContent =
+    `המוכר מבקש ${money(asking)} — ${percentDifference}% ${asking < price ? "מתחת" : "מעל"} להערכת המודל.`;
+}
+
+// "Why this price?" - one line per factor, each one is a real re-run of the network
+function showReceipt(xs, price) {
+  const explanation = M.explainPrice(xs, price);
+
+  $("#receipt-empty").hidden = true;
+  $("#receipt").hidden = false;
+
+  $("#receipt-car").textContent = `${xs.manufacturer} ${xs.model} ${xs.submodel}`;
+  $("#receipt-date").textContent = new Date().toLocaleDateString("he-IL", { year: "numeric", month: "short", day: "numeric" });
+  $("#receipt-base-value").textContent = money(explanation.basePrice);
+  $("#receipt-base-note").textContent = explanation.baseline._scoped
+    ? `(${xs.manufacturer} ${xs.model} טיפוסי)`
+    : "(רכב טיפוסי במאגר)";
+
+  // The single-factor changes do not add up exactly (the network is not linear), so the
+  // leftover is shown as one more line - unless it is tiny
+  const lines = explanation.items.map((item) => ({ ...item, detail: `${item.fromLabel} ← ${item.toLabel}` }));
+  if (Math.abs(explanation.residual) >= 50) {
+    lines.push({
+      label: "אינטראקציות נוספות במודל",
+      detail: "השפעות לא ליניאריות מעבר להחלפת גורם בודד",
+      delta: explanation.residual,
+    });
+  }
+
+  $("#receipt-items").innerHTML = lines
+    .map((line, i) => `
+      <div class="receipt-item" style="animation-delay:${i * 90}ms">
+        <div class="ri-text"><span class="ri-label">${line.label}</span><span class="ri-detail">${line.detail}</span></div>
+        <span class="ri-amount ${line.delta >= 0 ? "pos" : "neg"}">${moneySigned(line.delta)}</span>
+      </div>
+    `)
+    .join("");
+
+  $("#receipt-total").textContent = money(explanation.actualPrice);
+  $("#receipt-note").textContent = "הערכת הבסיס בתוספת כל השורות שלמעלה משחזרת בדיוק את החיזוי בפועל של המודל.";
+}
+
+// ---------- What-if simulator ----------
+// Three sliders (year, owners, mileage). Each move runs the real network again.
+
+const WHATIF_SLIDERS = [
+  { input: "#whatif-year", output: "#whatif-year-value", field: "year", format: (v) => `${v}` },
+  { input: "#whatif-hand", output: "#whatif-hand-value", field: "hand", format: (v) => `יד ${v}` },
+  { input: "#whatif-mileage", output: "#whatif-mileage-value", field: "mileage", format: (v) => `${whole(v)} ק״מ` },
+];
+
+// Run the model for the last car, with the year / owners / mileage taken from the sliders
+function runWhatIf() {
+  if (!state.lastInputs) return;
+
+  const changes = {};
+  WHATIF_SLIDERS.forEach(({ input, field }) => { changes[field] = +$(input).value; });
+  const price = Math.max(0, M.predict({ ...state.lastInputs, ...changes }).price);
+
+  const newValue = $("#whatif-new");
+  newValue.textContent = money(price);
+  replayAnimation(newValue, "pulse");
+
+  const note = $("#whatif-delta");
+  note.textContent = `${moneySigned(price - state.lastPrice)} לעומת ההערכה הנוכחית · הרצה אמיתית של המודל`;
+  replayAnimation(note, "flash");
+}
+
+function setupWhatIf() {
+  WHATIF_SLIDERS.forEach(({ input, output, format }) => {
+    setupSlider(input, output, format);
+    $(input).addEventListener("input", runWhatIf);
+  });
+}
+
+// After a new valuation: move the sliders to the car's values and reset the comparison
+function resetWhatIf(xs, price) {
+  WHATIF_SLIDERS.forEach(({ input, field }) => {
+    $(input).value = xs[field];
+    $(input).dispatchEvent(new Event("input")); // repaints the slider and its text (and re-runs the model)
+  });
+
+  $("#whatif-current").textContent = money(price);
+  $("#whatif-new").textContent = money(price);
+  $("#whatif-delta").textContent = "הזיזו מחוון כדי להריץ חיזוי נוסף של המודל.";
+  $("#whatif-delta").classList.remove("flash");
+}
+
+// ---------- Submitting the form ----------
+
+async function handleSubmit(event, chart) {
+  event.preventDefault();
+  const status = $("#load-status");
+  const form = $("#valuation-form");
+  const xs = readForm();
+
+  if (!xs.manufacturer || !xs.model || !xs.submodel) {
+    status.textContent = "בחרו קודם יצרן, דגם ותת־דגם.";
+    return;
+  }
+
+  status.textContent = "מנתח נתוני שוק…";
+  form.classList.add("is-loading");
+  $(".calc-submit").classList.add("is-busy");
+
+  // A short pause so the "analysing" spinner is visible (the calculation itself takes a few milliseconds)
+  await new Promise((resolve) => setTimeout(resolve, 120));
+
+  try {
+    const price = Math.max(0, M.predict(xs).price);
+    state.lastInputs = xs;
+    state.lastPrice = price;
+
+    showPrice(price);
+    showMarketPosition(xs, price);
+    chart.setYou({ mileage: xs.mileage, year: xs.year, price });
+    showSimilarCars(xs, price);
+    showCoverage(xs);
+    showDealScore(price);
+    status.textContent = "ההערכה הושלמה";
+    resetWhatIf(xs, price);
+    showReceipt(xs, price);
+
+    $("#valuation").classList.add("has-result");
+  } catch (error) {
+    console.error(error);
+    status.textContent = "לא הצלחנו לחשב את ההערכה. בדקו את פרטי הרכב שנבחרו ונסו שוב.";
+  } finally {
+    form.classList.remove("is-loading");
+    $(".calc-submit").classList.remove("is-busy");
+  }
+}
+
+// ---------- Start ----------
+
+async function start() {
+  // Wait until model.json and dataset.json are loaded
+  try {
+    await M.ready;
+  } catch (error) {
+    $("#load-status").textContent =
+      "לא הצלחנו לטעון את נתוני ההערכה. ודאו שהקבצים assets/data/model.json ו-assets/data/dataset.json קיימים ורעננו את הדף.";
+    console.error(error);
+    return;
+  }
+
+  setupTheme();
+  setupStepper();
+  setupFormFields();
+  setupWhatIf();
+  renderDashboard();
+  renderModelFacts();
+
+  // Scatter chart of all listings (price vs mileage or year); the buttons switch the x axis
+  const chart = new window.ScatterChart($("#scatter-svg"), M.records);
+  $$(".axis-toggle button").forEach((button) => {
+    button.onclick = () => {
+      $$(".axis-toggle button").forEach((b) => b.classList.remove("active"));
+      button.classList.add("active");
+      chart.setAxis(button.dataset.axis);
+    };
+  });
+
+  $("#valuation-form").onsubmit = (event) => handleSubmit(event, chart);
+  $("#cta-start").onclick = () => $("#valuation").scrollIntoView({ behavior: "smooth" });
+
+  // Sections fade in the first time they scroll into view
+  const observer = new IntersectionObserver(
+    (entries) => entries.forEach((entry) => { if (entry.isIntersecting) entry.target.classList.add("in-view"); }),
+    { threshold: 0.08 }
+  );
+  $$(".section,.hero-copy,.hero-visual").forEach((element) => observer.observe(element));
+}
+
+start().catch((error) => {
+  console.error("Auto-Price startup failed:", error);
+  $("#load-status").textContent = "המחשבון לא הצליח לעלות. בדקו את קונסולת הדפדפן לפרטי השגיאה.";
 });

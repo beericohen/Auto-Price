@@ -1,8 +1,8 @@
 {
-  "mae": 7406,
-  "rmse": 10783,
-  "r2": 0.9163,
-  "method": "5-fold cross-validation",
+  "mae": 7528,
+  "rmse": 11472,
+  "r2": 0.9114,
+  "method": "20% hold-out test set",
   "n_models": 5,
-  "trained_at": "2026-11-26"
+  "trained_at": "2026-11-28"
 }

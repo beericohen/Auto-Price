@@ -1,4 +1,8 @@
-"""Runs the whole pipeline: raw CSV -> clean data -> graphs -> trained model -> website JSON."""
+"""Runs the whole pipeline: raw CSV -> clean data -> graphs -> trained model -> website JSON.
+
+Usage (from the project folder):  python src/main.py
+Each step can also be run alone, e.g.  python src/eda.py
+"""
 from clean_data import clean_data
 from eda import eda
 from preprocess import preprocess
