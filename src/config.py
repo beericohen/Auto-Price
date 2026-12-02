@@ -3,6 +3,7 @@
 Keeping them in one place means a path or a column name is never typed twice.
 """
 import os
+import datetime
 
 # ---------- Folders ----------
 # The project root is the folder above src/
@@ -31,7 +32,7 @@ N_MODELS = 5
 
 # "Mileage per year" is mileage / (REFERENCE_YEAR - year + 1). The same number is exported to the website,
 # so the browser computes this feature exactly like the training code did.
-REFERENCE_YEAR = 2026
+REFERENCE_YEAR = int(datetime.datetime.now().year)
 
 # ---------- Column groups ----------
 # Numeric columns: the only ones that get scaled (inside model.py). Everything else is a 0/1 one-hot column.
