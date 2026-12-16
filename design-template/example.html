@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Design template – דוגמה</title>
+  <link rel="stylesheet" href="DESIGN_TOKENS.css">
+  <link rel="stylesheet" href="components.css">
+  <script>
+    // same rule as the website: saved choice, else the system theme
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("ds-theme"); } catch (e) {}
+      if (!t) t = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      document.documentElement.setAttribute("data-theme", t);
+    })();
+  </script>
+</head>
+<body class="ds">
+  <nav class="ds-nav">
+    <strong>Design template</strong>
+    <button class="ds-btn ds-btn--secondary" id="toggle" type="button">מעבר בין בהיר לכהה</button>
+  </nav>
+
+  <main class="ds-container ds-stack" style="padding-block: var(--space-7)">
+    <div class="ds-eyebrow">מערכת עיצוב</div>
+    <h1 class="ds-display">פשוט.<br>ברור. נגיש.</h1>
+    <p class="ds-muted">כל הצבעים, הרווחים, הרדיוסים והתזמונים כאן מגיעים מ־DESIGN_TOKENS.css בלבד.</p>
+    <div class="ds-row">
+      <button class="ds-btn ds-btn--primary" type="button">פעולה ראשית</button>
+      <button class="ds-btn ds-btn--secondary" type="button">פעולה משנית</button>
+      <button class="ds-btn ds-btn--primary" type="button" disabled>לא זמין</button>
+    </div>
+
+    <div class="ds-grid">
+      <section class="ds-card ds-stack">
+        <h2 class="ds-title">שדות</h2>
+        <div class="ds-field"><label for="a">כתובת</label><input class="ds-input" id="a" placeholder="רחוב, מספר, עיר"></div>
+        <div class="ds-field"><label for="b">שדה עם שגיאה</label><input class="ds-input" id="b" aria-invalid="true" value="12x"></div>
+      </section>
+
+      <section class="ds-card ds-card--raised ds-stack">
+        <h2 class="ds-title">מדדים</h2>
+        <div class="ds-stat"><strong>2,445,000 ₪</strong><span>מחיר משוער</span></div>
+        <div class="ds-row"><span class="ds-chip">רגיל</span><span class="ds-chip ds-chip--good">טוב</span><span class="ds-chip ds-chip--danger">אזהרה</span></div>
+        <div class="ds-meter" data-level="high" style="--value: 72%" role="meter" aria-valuenow="72" aria-valuemin="0" aria-valuemax="100" aria-label="דוגמה"><i></i></div>
+        <div class="ds-meter" data-level="low" style="--value: 25%" role="meter" aria-valuenow="25" aria-valuemin="0" aria-valuemax="100" aria-label="דוגמה"><i></i></div>
+      </section>
+    </div>
+    <p class="ds-caption">עברית (rtl) כברירת מחדל; הוסיפו dir="ltr" ו־lang="en" לדף באנגלית – הרכיבים משתמשים במאפיינים לוגיים.</p>
+  </main>
+
+  <script>
+    document.getElementById("toggle").addEventListener("click", function () {
+      var next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", next);
+      try { localStorage.setItem("ds-theme", next); } catch (e) {}
+    });
+  </script>
+</body>
+</html>

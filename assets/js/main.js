@@ -331,6 +331,10 @@ function showCoverage(xs) {
 
   $("#coverage-level").textContent = window.HE.coverage[coverage.level] || coverage.level;
   $("#coverage-fill").style.width = fillPercent + "%";
+  // colour + number for the meter (the level is also written in words next to it)
+  const coverageMeter = $("#coverage-meter");
+  coverageMeter.dataset.level = { High: "high", Medium: "mid", Limited: "low" }[coverage.level];
+  coverageMeter.setAttribute("aria-valuenow", fillPercent);
   $("#coverage-text").textContent = coverage.count
     ? `נמצאו ${coverage.count} מודעות ${xs.manufacturer} ${xs.model} תואמות; המהימנות משקפת כיסוי ודמיון במאגר, ולא רווח סמך סטטיסטי.`
     : "לא נמצאו מודעות תואמות לדגם, ולכן הכיסוי מוגבל.";
@@ -343,14 +347,14 @@ function showSimilarCars(xs, price) {
   grid.innerHTML = "";
 
   if (!rows.length) {
-    grid.innerHTML = '<div class="empty-card">לא נמצאו רכבים דומים במאגר הנתונים.</div>';
+    grid.innerHTML = '<div class="empty-card ds-card">לא נמצאו רכבים דומים במאגר הנתונים.</div>';
     return;
   }
 
   for (const car of rows) {
     const difference = Math.round(car.price - price);
     const card = document.createElement("article");
-    card.className = "similar-card";
+    card.className = "similar-card ds-card";
     card.innerHTML = `
       <div class="similar-title">
         <strong>${car.manufacturer} ${car.model}</strong>
@@ -361,7 +365,7 @@ function showSimilarCars(xs, price) {
       </div>
       <div class="similar-bottom">
         <strong>${money(car.price)}</strong>
-        <span class="${difference >= 0 ? "above" : "below"}">${moneySigned(difference)} לעומת ההערכה</span>
+        <span class="${difference >= 0 ? "above" : "below"}"><bdi dir="ltr">${moneySigned(difference)}</bdi> לעומת ההערכה</span>
       </div>
     `;
     grid.append(card);
@@ -386,6 +390,8 @@ function showDealScore(price) {
   $("#deal-score").textContent = deal.score + " / 100";
   $("#deal-label").textContent = deal.label;
   $("#deal-fill").style.width = deal.score + "%";
+  $("#deal-meter").dataset.level = { good: "high", fair: "mid", bad: "low" }[deal.cls];
+  $("#deal-meter").setAttribute("aria-valuenow", deal.score);
   $("#deal-explain").textContent =
     `המוכר מבקש ${money(asking)} — ${percentDifference}% ${asking < price ? "מתחת" : "מעל"} להערכת המודל.`;
 }

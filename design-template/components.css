@@ -1,0 +1,108 @@
+/* Reusable components built ONLY from DESIGN_TOKENS.css (no raw colours, sizes or timings).
+   Right-to-left safe: spacing uses logical properties (margin-inline-*, padding-inline-*, inset-inline-*), so the
+   same file works for English (ltr) pages. Every class is prefixed "ds-" so it never collides with a site's own CSS.
+   Import order:  DESIGN_TOKENS.css  ->  components.css  */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body.ds {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: var(--fs-body) / 1.5 var(--font-body);
+  letter-spacing: -0.01em;
+  -webkit-font-smoothing: antialiased;
+}
+
+.ds :focus-visible {
+  outline: 3px solid rgba(var(--accent-rgb), 0.55);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* ---------- layout ---------- */
+.ds-container { max-width: var(--container); margin-inline: auto; padding-inline: var(--space-5); }
+.ds-stack > * + * { margin-block-start: var(--space-4); }
+.ds-row { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.ds-grid { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+
+/* ---------- type ---------- */
+.ds-display  { font: 700 var(--fs-display) / 1.05 var(--font-display); letter-spacing: -0.035em; margin: 0; }
+.ds-headline { font: 700 var(--fs-headline) / 1.08 var(--font-display); letter-spacing: -0.03em; margin: 0; }
+.ds-title    { font: 600 var(--fs-title) / 1.2 var(--font-display); letter-spacing: -0.02em; margin: 0; }
+.ds-eyebrow  { font: 600 var(--fs-caption) var(--font-display); color: var(--accent); letter-spacing: 0.02em; }
+.ds-muted    { color: var(--muted); }
+.ds-caption  { color: var(--faint); font-size: var(--fs-caption); }
+
+/* ---------- surfaces ---------- */
+.ds-card {
+  background: var(--panel);
+  border: 0.5px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-1);
+  padding: var(--space-5);
+}
+.ds-card--raised { box-shadow: var(--shadow-2); }
+
+/* ---------- navigation: translucent, blurred ---------- */
+.ds-nav {
+  position: sticky; top: 0; z-index: 50;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-4);
+  padding: var(--space-3) var(--space-5);
+  background: var(--nav-bg);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  border-block-end: 1px solid var(--nav-line);
+}
+
+/* ---------- buttons: pill-shaped, 44px touch target ---------- */
+.ds-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  min-height: 44px; padding: var(--space-3) var(--space-5);
+  border: 0; border-radius: var(--radius-pill);
+  font: inherit; font-weight: 600; cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur) var(--ease), background-color var(--dur-fast);
+}
+.ds-btn:active { transform: scale(0.97); }
+.ds-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.ds-btn--primary { background: var(--accent-fill); color: var(--btn-text); }
+.ds-btn--primary:hover { background: color-mix(in srgb, var(--accent-fill) 88%, #000); box-shadow: var(--shadow-2); }
+.ds-btn--secondary { background: transparent; color: var(--accent); border: 1px solid var(--line); }
+.ds-btn--secondary:hover { background: var(--accent-soft); border-color: transparent; }
+
+/* ---------- form fields ---------- */
+.ds-field { display: grid; gap: var(--space-2); }
+.ds-field label { font-size: var(--fs-caption); font-weight: 600; color: var(--muted); }
+.ds-input {
+  min-height: 44px; padding: var(--space-3) var(--space-4);
+  background: var(--input-bg); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--radius-sm);
+  font: inherit; width: 100%;
+  transition: border-color var(--dur-fast), box-shadow var(--dur-fast);
+}
+.ds-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px rgba(var(--accent-rgb), 0.18); }
+.ds-input[aria-invalid="true"] { border-color: var(--danger); }
+
+/* ---------- chips / status ---------- */
+.ds-chip {
+  display: inline-flex; align-items: center; gap: var(--space-1);
+  padding: var(--space-1) var(--space-3); border-radius: var(--radius-pill);
+  background: var(--accent-soft); color: var(--accent); font-size: var(--fs-caption); font-weight: 600;
+}
+.ds-chip--good   { background: rgba(var(--teal-rgb), 0.12);   color: var(--teal); }
+.ds-chip--danger { background: rgba(var(--danger-rgb), 0.12); color: var(--danger); }
+
+/* ---------- number tile and meter ---------- */
+.ds-stat { display: grid; gap: var(--space-1); }
+.ds-stat strong { font: 700 var(--fs-title) / 1.1 var(--font-display); letter-spacing: -0.02em; }
+.ds-stat span { color: var(--muted); font-size: var(--fs-caption); }
+
+.ds-meter { height: 6px; border-radius: var(--radius-pill); background: var(--line); overflow: hidden; }
+.ds-meter > i { display: block; height: 100%; width: var(--value, 0%); background: var(--accent); border-radius: inherit; transition: width var(--dur-slow) var(--ease); }
+.ds-meter[data-level="high"] > i { background: var(--teal); }
+.ds-meter[data-level="low"]  > i { background: var(--danger); }
+
+/* ---------- motion preference ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .ds *, .ds *::before, .ds *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}

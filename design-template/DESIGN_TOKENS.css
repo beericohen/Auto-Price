@@ -1,0 +1,103 @@
+/* ==========================================================================
+   Design tokens - the single source of truth. website/css/style.css section 1 must contain exactly these values
+   (tests/test_design_template.py fails if they drift apart).
+   An Apple-inspired system: neutral greys, ONE accent blue, a 4/8-pt spacing scale, large radii, soft layered
+   shadows and a calm ease-out. Light is the default; dark follows the system or the theme button
+   (js/app.js sets <html data-theme="light|dark">). Only these variables change between the themes.
+   ========================================================================== */
+:root {
+  /* colour - light */
+  --bg: #f5f5f7;
+  --panel: #ffffff;
+  --panel2: #f5f5f7;
+  --line: rgba(0, 0, 0, 0.1);
+  --text: #1d1d1f;
+  --muted: #6e6e73;
+  --faint: #86868b;
+  --accent: #0066cc;               /* links, small accents, focus (>= 4.5:1 on the page) */
+  --accent-rgb: 0, 102, 204;
+  --accent-fill: #0071e3;          /* background of filled buttons (white text >= 4.5:1) */
+  --accent-soft: rgba(var(--accent-rgb), 0.1);
+  --teal: #17784a;                 /* "good / positive" (kept under its old name) */
+  --teal-rgb: 23, 120, 74;
+  --danger: #d6322b;
+  --danger-rgb: 214, 50, 43;
+  --input-bg: #ffffff;
+  --ink: #ffffff;                  /* text on the accent colour */
+  --btn-text: #ffffff;
+  --nav-bg: rgba(245, 245, 247, 0.72);
+  --nav-line: rgba(0, 0, 0, 0.08);
+  --grid-line: rgba(0, 0, 0, 0.05);
+  --chart-grid: rgba(0, 0, 0, 0.12);
+  --chart-text: #6e6e73;
+  --chart-title: #86868b;
+
+  /* type: system fonts first (SF Pro on Apple devices), Heebo draws the Hebrew letters */
+  --font-body: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "Heebo", system-ui, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", "Heebo", system-ui, sans-serif;
+
+  /* shape and depth */
+  --radius: 22px;
+  --radius-sm: 12px;
+  --radius-pill: 980px;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.04), 0 2px 8px rgba(0, 0, 0, 0.04);
+  --shadow-2: 0 2px 4px rgba(0, 0, 0, 0.04), 0 12px 32px -8px rgba(0, 0, 0, 0.12);
+  --shadow-3: 0 4px 8px rgba(0, 0, 0, 0.05), 0 28px 60px -16px rgba(0, 0, 0, 0.2);
+
+  /* motion */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --dur-fast: 0.18s;
+  --dur: 0.35s;
+  --dur-slow: 0.7s;
+
+  /* spacing: a 4 / 8-pt scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+
+  /* type scale */
+  --fs-caption: 0.8125rem;
+  --fs-body: 1.0625rem;
+  --fs-title: 1.5rem;
+  --fs-headline: clamp(2rem, 3.5vw, 3rem);
+  --fs-display: clamp(2.75rem, 6vw, 5.2rem);
+
+  --container: 1180px;
+  color-scheme: light;      /* also makes the browser's own controls (date picker, scrollbars) match */
+}
+
+:root[data-theme="dark"] {
+  --bg: #000000;
+  --panel: #1c1c1e;
+  --panel2: #2c2c2e;
+  --line: rgba(255, 255, 255, 0.14);
+  --text: #f5f5f7;
+  --muted: #a1a1a6;
+  --faint: #86868b;
+  --accent: #2997ff;
+  --accent-rgb: 41, 151, 255;
+  --accent-fill: #0a66c2;
+  --teal: #32d583;
+  --teal-rgb: 50, 213, 131;
+  --danger: #ff6961;
+  --danger-rgb: 255, 105, 97;
+  --input-bg: #2c2c2e;
+  --ink: #ffffff;
+  --btn-text: #ffffff;
+  --nav-bg: rgba(0, 0, 0, 0.7);
+  --nav-line: rgba(255, 255, 255, 0.1);
+  --grid-line: rgba(255, 255, 255, 0.05);
+  --chart-grid: rgba(255, 255, 255, 0.16);
+  --chart-text: #a1a1a6;
+  --chart-title: #86868b;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-2: 0 12px 32px -8px rgba(0, 0, 0, 0.6);
+  --shadow-3: 0 28px 60px -16px rgba(0, 0, 0, 0.75);
+  color-scheme: dark;
+}
